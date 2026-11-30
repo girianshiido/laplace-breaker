@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 
 const url = process.env.LAPLACE_TEST_URL || 'http://127.0.0.1:5196/laplace-breaker/';
 const options = process.env.LAPLACE_CHROMIUM ? { executablePath: process.env.LAPLACE_CHROMIUM } : {};
-const browser = await chromium.launch(options);
+const engine = process.env.LAPLACE_BROWSER === 'webkit' ? webkit : chromium;
+const browser = await engine.launch(options);
 try {
   const context = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
   const page = await context.newPage();
