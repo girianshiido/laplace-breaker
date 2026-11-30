@@ -1,0 +1,117 @@
+import { neg } from './exact.js';
+import { C, isC, splitSign, contains } from './expression.js';
+export const defaultNotation = { variable: 's', causal: true };
+const htmlEscape = (s) => s.replace(/[&<>"']/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[x]);
+export const escape = htmlEscape;
+const wrap = (format, tag, value) => format === 'html' ? `<${tag}>${value}</${tag}>` : value;
+const mi = (f, s) => wrap(f, 'mi', s);
+const mn = (f, s) => wrap(f, 'mn', s);
+const mo = (f, s) => wrap(f, 'mo', f === 'tex' && s === '−' ? '-' : s);
+const row = (f, s) => f === 'html' ? wrap(f, 'mrow', s) : s;
+const paren = (f, s) => row(f, f === 'html' ? mo(f, '(') + s + mo(f, ')') : `\\left(${s}\\right)`);
+const frac = (f, a, b) => f === 'html' ? wrap(f, 'mfrac', row(f, a) + row(f, b)) : `\\frac{${a}}{${b}}`;
+const sup = (f, a, b) => f === 'html' ? wrap(f, 'msup', row(f, a) + row(f, b)) : `{${a}}^{${b}}`;
+const mathWrap = (s) => `<math xmlns="http://www.w3.org/1998/Math/MathML">${row('html', s)}</math>`;
+const func = (f, name, arg) => mi(f, name) + paren(f, mi(f, arg));
+const step = (f) => func(f, 'U', 't');
+const multiply = (f) => f === 'html' ? mo(f, '·') : '\\cdot ';
+function rational(f, value) {
+    const magnitude = value.n < 0n ? neg(value) : value;
+    const numerator = mn(f, String(magnitude.n));
+    const result = magnitude.d === 1n ? numerator : frac(f, numerator, mn(f, String(magnitude.d)));
+    return (value.n < 0n ? mo(f, '−') : '') + result;
+}
+function original(f, e, notation) {
+    const body = expression(f, e, notation);
+    if (!notation.causal || isC(e, 0))
+        return body;
+    return (e.kind === 'sum' ? paren(f, body) : body) + step(f);
+}
+function expression(f, e, notation) {
+    const render = (child) => expression(f, child, notation);
+    switch (e.kind) {
+        case 'q': return rational(f, e.value);
+        case 'exp': {
+            const rate = e.value.n === e.value.d ? '' : e.value.n === -e.value.d ? mo(f, '−') : rational(f, e.value);
+            return sup(f, mi(f, 'e'), rate + mi(f, 't'));
+        }
+        case 's': return mi(f, notation.variable);
+        case 'Y': return func(f, 'Y', notation.variable);
+        case 'y': return func(f, 'y', 't');
+        case 'initial': return mi(f, 'y') + paren(f, mn(f, '0'));
+        case 'derivative': return mi(f, f === 'html' ? 'y′' : "y'") + paren(f, mi(f, 't'));
+        case 'sum': return e.terms.map((term, i) => {
+            const [negative, positive] = splitSign(term);
+            return (negative ? mo(f, '−') : i ? mo(f, '+') : '') + render(positive);
+        }).join('');
+        case 'product': return e.terms.map((term, i) => {
+            if (!i && isC(term, -1))
+                return mo(f, '−');
+            const [negative] = splitSign(term);
+            const next = i && ((term.kind === 'q') || negative) && !isC(e.terms[i - 1], -1) ? multiply(f) : '';
+            const content = term.kind === 'sum' || i && negative ? paren(f, render(term)) : render(term);
+            return next + content;
+        }).join('');
+        case 'fraction': return frac(f, render(e.top), render(e.bottom));
+        case 'power': return sup(f, e.child.kind === 's' ? render(e.child) : paren(f, render(e.child)), mn(f, String(e.degree)));
+        case 'L':
+        case 'I': {
+            const symbol = mi(f, f === 'html' ? 'ℒ' : '\\mathcal L');
+            return e.kind === 'L' ? symbol + paren(f, original(f, e.child, notation))
+                : sup(f, symbol, mo(f, '−') + mn(f, '1')) + paren(f, render(e.child));
+        }
+    }
+}
+function temporal(f, e, notation) {
+    if (!contains(e, 'I'))
+        return original(f, e, notation);
+    if (e.kind !== 'sum')
+        return expression(f, e, notation);
+    return e.terms.map((part, i) => {
+        const [negative, positive] = splitSign(part);
+        return (negative ? mo(f, '−') : i ? mo(f, '+') : '') + temporal(f, positive, notation);
+    }).join('');
+}
+function equationMarkup(f, equation, notation, domain) {
+    const timeResult = domain === 'inverse' || domain === 'complete';
+    const causalY = f === 'tex' ? 'y_c' : '<msub><mi>y</mi><mi>c</mi></msub>';
+    const left = timeResult && notation.causal ? causalY + paren(f, mi(f, 't')) : expression(f, equation.left, notation);
+    const right = timeResult ? temporal(f, equation.right, notation) : expression(f, equation.right, notation);
+    return left + mo(f, '=') + right;
+}
+export const math = (e, n, causalPart = false) => mathWrap(causalPart ? original('html', e, n) : expression('html', e, n));
+export const tex = (e, n) => expression('tex', e, n);
+export const equationHTML = (eq, n, domain) => mathWrap(equationMarkup('html', eq, n, domain));
+export const equationTeX = (eq, n, domain) => equationMarkup('tex', eq, n, domain);
+export const functionLabel = (label, n) => label.replace(/\bs\b/g, n.variable);
+export const yLabel = (n, domain) => n.causal && (domain === 'inverse' || domain === 'complete')
+    ? mathWrap('<msub><mi>y</mi><mi>c</mi></msub>' + paren('html', mi('html', 't'))) : math({ kind: 'y' }, n);
+export const ILabel = mathWrap(sup('html', mi('html', 'ℒ'), mo('html', '−') + mn('html', '1')));
+export const initialHTML = (n, value) => equationHTML({ left: { kind: 'initial' }, right: C(value) }, n, 'time');
+export function explain(operation, n, operand = '') {
+    const text = {
+        direct: n.causal ? 'On applique la transformée de Laplace aux deux membres. Chaque terme sur t ≥ 0 est prolongé par zéro. Y est la transformée de y(t)U(t).' : 'On applique la transformée de Laplace aux deux membres sur t ≥ 0 et on note Y la transformée de y.',
+        linearity: 'Par linéarité, la transformée d’une somme est la somme des transformées.',
+        scalar: 'Par linéarité, on sort le coefficient constant de la transformée.',
+        evaluate: 'On applique la formule de transformée directe au bloc choisi.',
+        substitute: 'On remplace y(0) par la valeur initiale donnée.',
+        add: `On ajoute ${operand} à chacun des deux membres.`,
+        subtract: `On soustrait ${operand} à chacun des deux membres.`,
+        multiply: `On multiplie les deux membres par ${operand}, sur un demi-plan commun où ce facteur est défini et non nul.`,
+        divide: `On divise les deux membres par ${operand}, sur un demi-plan commun où ce facteur est défini et non nul.`,
+        move: `On soustrait le terme ${operand} aux deux membres, puis on réduit son membre d’origine.`,
+        simplify: 'On réduit l’expression sélectionnée en conservant sa valeur.',
+        expand: 'On distribue le facteur sur chaque terme de la somme.',
+        factor: 'On met l’inconnue transformée en facteur commun dans les termes sélectionnés.',
+        split: 'On décompose la fraction en éléments simples. La mise au même dénominateur redonne la fraction initiale.',
+        inverse: n.causal ? 'On applique la transformée inverse aux deux membres. Le membre gauche devient le prolongement causal de y, noté y_c.' : 'On applique la transformée inverse aux deux membres pour revenir à y(t) sur t ≥ 0.',
+        identify: 'On identifie l’original à l’aide du formulaire.',
+        reorder: 'On permute les termes de la somme.',
+        validate: 'Sur t ≥ 0, on dérive la solution y puis on la substitue dans l’équation différentielle. L’équation et la condition initiale sont vérifiées exactement.',
+    };
+    return text[operation] ?? '';
+}
+export function workshopHTML(e, factors, n) {
+    const part = (coefficient, denominator) => frac('html', mi('html', coefficient), expression('html', denominator, n));
+    return mathWrap(expression('html', e, n) + mo('html', '=') + part('A', factors[0]) + mo('html', '+') + part('B', factors[1]));
+}

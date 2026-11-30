@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Résous des équations différentielles par transformée de Laplace en manipulant les expressions.">
+  <meta name="theme-color" content="#101522">
+  <title>Laplace Breaker</title>
+  <link rel="icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app/main.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="header-inner">
+      <button class="brand" id="home" aria-label="Laplace Breaker, accueil"><span class="brand-symbol" aria-hidden="true">ℒ</span><span>Laplace<span class="brand-secondary"> Breaker</span></span></button>
+      <nav class="system-bar" aria-label="Options de l’application">
+        <button id="install" hidden>Installer</button>
+        <button id="update">Mise à jour</button>
+        <button id="settings">Options</button>
+      </nav>
+    </div>
+  </header>
+  <main id="app">
+    <p>Chargement de Laplace Breaker…</p>
+    <noscript>Active JavaScript pour jouer à Laplace Breaker.</noscript>
+  </main>
+  <footer class="footer"><span>Laplace Breaker <span class="version">0.1.0</span></span><span id="offline" hidden>Prêt hors ligne</span></footer>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-shell">
+      <header class="dialog-head"><h2 id="dialog-title"></h2><button id="close-dialog" aria-label="Fermer">×</button></header>
+      <div id="dialog-body"></div>
+    </div>
+  </dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
