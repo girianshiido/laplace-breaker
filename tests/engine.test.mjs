@@ -244,3 +244,68 @@ test('Rejet d’un signe de résonance erroné et vérification de la dérivée 
   assert.throws(() => apply(level, state, operations('identify', 'right', ['2','1'])), /signe/);
   assert.throws(() => apply(level, state, operations('identify', 'right', ['-2','1/2'])), /degré/);
 });
+
+test('Laboratoire · série reproductible, paramètres respectés et exercices distincts', async () => {
+  const { labDefaults, labID, readLabID, resolveLab } = await import('../docs/app/lab.js');
+  const settings = { ...labDefaults, family: 'H', initial: 'Z', leading: 'U', poles: 'S', mode: 'expert', hints: false, count: 10 };
+  for (const seed of [0, 123, 0xffffffff]) {
+    const coefficients = [];
+    for (let index = 0; index < 10; index++) {
+      const spec = { settings, seed, index };
+      const id = labID(spec);
+      assert.deepEqual(readLabID(id), spec);
+      const level = findLevel(id);
+      assert.deepEqual(level, resolveLab(spec));
+      assert.equal(level.a, 1);
+      assert.equal(level.initial, 0);
+      assert.equal(level.forcing, 0);
+      coefficients.push(level.b);
+    }
+    assert.equal(new Set(coefficients).size, coefficients.length);
+  }
+  assert.equal(readLabID(labID({ settings: { ...settings, family: 'R' }, seed: 1, index: 0 })), undefined);
+  assert.equal(readLabID(labID({ settings, seed: 1, index: 10 })), undefined);
+});
+
+test('Laboratoire · différents filtres produisent des équations complètes réellement résolubles', async () => {
+  const { labDefaults, resolveLab } = await import('../docs/app/lab.js');
+  for (const poles of ['S', 'R']) {
+    for (const initial of ['Z', 'N']) {
+      const settings = { ...labDefaults, poles, initial, leading: 'N', count: 5 };
+      for (let index = 0; index < 5; index++) {
+        const level = resolveLab({ settings, seed: 8165, index });
+        assert.ok(level.a > 1);
+        assert.equal(level.initial === 0, initial === 'Z');
+        const basis = analyticBasis(level);
+        assert.deepEqual(byTerm(oracle(level, route(level, 'normal', basis).equation.right).basis), byTerm(basis));
+      }
+    }
+  }
+});
+
+test('Mode expert · valide les écritures équivalentes et interdit les erreurs de signe', async () => {
+  const { firstDerivative, writtenSplit } = await import('../docs/app/construction.js');
+  assert.doesNotThrow(() => firstDerivative('-y(0)+pY', 'p'));
+  assert.doesNotThrow(() => firstDerivative('2*(sY-y0)/2', 's'));
+  assert.throws(() => firstDerivative('sY+y0', 's'), /signe/);
+  assert.throws(() => firstDerivative('sY-y0+y0*y0-y0', 's'), /linéaire/);
+  const fraction = parseOperand('1/(s*(s+2))', 's');
+  assert.doesNotThrow(() => writtenSplit(fraction, '-(1/2)/(s+2)+(1/2)/s', 's'));
+  assert.throws(() => writtenSplit(fraction, '(1/2)/(s+2)+(1/2)/s', 's'), /ne redonnent pas/);
+  assert.throws(() => writtenSplit(fraction, '1/(s*(s+2))', 's'), /plusieurs pôles/);
+});
+
+test('Académie et maîtrise · vérification des réponses, erreurs et reprise', async () => {
+  const { challengeFor } = await import('../docs/app/academy.js');
+  const { record, loadMastery, masteryStatus } = await import('../docs/app/mastery.js');
+  const notation = { variable: 'p', causal: false };
+  assert.match(challengeFor('direct', notation, 0).check(['1/(p+2)']), /Exact/);
+  assert.match(challengeFor('fractions', notation, 1).check(['1/3', '-1/3']), /Exact/);
+  assert.throws(() => challengeFor('inverse', notation, 1).check(['3', '1']), /signe/);
+  const data = {};
+  record(data, 'inverse', 'erreur de signe', false);
+  record(data, 'inverse', null, true);
+  for (let i = 0; i < 3; i++) record(data, 'inverse', null, false);
+  assert.deepEqual(loadMastery(JSON.parse(JSON.stringify(data))), data);
+  assert.equal(masteryStatus(data.inverse), 'Autonomie régulière');
+});

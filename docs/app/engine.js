@@ -1,3 +1,4 @@
+import { firstDerivative, writtenSplit } from './construction.js';
 import { q, eq, zero, one, neg, plus, times, readQ, rf, rEq, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
 import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, initial, L, I, frac, pow, poleFactor, isC, affine, affineEq, affineExpr, independent, rfExpr, } from './expression.js';
 import { problem } from './content.js';
@@ -14,8 +15,9 @@ export const labels = {
     identify: 'Identifier l’original', reorder: 'Réordonner', move: 'Transposer le terme',
     add: 'Ajouter aux deux membres', subtract: 'Soustraire aux deux membres',
     multiply: 'Multiplier les deux membres', divide: 'Diviser les deux membres',
+    derive: 'Construire la formule de dérivation', 'split-written': 'Construire les éléments simples',
     validate: 'Vérifier la solution', swap: 'Échanger les membres',
-    common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Annuler un facteur commun',
+    common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Simplifier par un facteur commun',
 };
 function proportional(left, right) {
     if (!affineEq(left, right))
@@ -241,7 +243,7 @@ export function apply(level, state, action) {
     if (selection.length && action.kind !== 'factor')
         throw Error('Sélectionne un bloc unique pour cette opération.');
     const insideInverse = path.split('.').slice(0, -1).some((_, i, parts) => at(equation, parts.slice(0, i + 1).join('.')).kind === 'I');
-    if (['common', 'cancel-factor', 'factor-poles', 'split'].includes(action.kind) && domain !== 'laplace' && !insideInverse) {
+    if (['common', 'cancel-factor', 'factor-poles', 'split', 'split-written'].includes(action.kind) && domain !== 'laplace' && !insideInverse) {
         throw Error('Sélectionne une expression algébrique du domaine de Laplace.');
     }
     let next;
@@ -255,6 +257,12 @@ export function apply(level, state, action) {
         case 'evaluate':
             next = evaluate(value);
             break;
+        case 'derive': {
+            if (value.kind !== 'L' || value.child.kind !== 'derivative')
+                throw Error('Sélectionne la transformée de la dérivée.');
+            next = firstDerivative(action.values?.[0] ?? '', action.variable ?? 's');
+            break;
+        }
         case 'substitute': {
             if (value.kind !== 'initial')
                 throw Error('Sélectionne le bloc de la condition initiale y(0).');
@@ -287,6 +295,11 @@ export function apply(level, state, action) {
         case 'split':
             next = split(value, level, action.values ?? []);
             break;
+        case 'split-written': {
+            fractionForWorkshop(value, level);
+            next = writtenSplit(value, action.values?.[0] ?? '', action.variable ?? 's');
+            break;
+        }
         case 'identify':
             next = identify(value, action.values ?? []);
             break;

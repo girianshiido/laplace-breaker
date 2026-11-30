@@ -99,14 +99,51 @@ try {
   await page.getByRole('heading', { name: 'Solution vérifiée' }).waitFor();
 
   await page.locator('#home').tap();
-  await press('generate');
-  await page.locator('dialog select[name=family]').selectOption('R');
-  await page.getByRole('button', { name: 'Générer', exact: true }).tap();
-  assert.match(new URL(page.url()).hash, /^#G1-R-/);
+  await page.getByRole('link', { name: 'Académie' }).tap();
+  await press('lesson', 'direct');
+  const rate = (await page.locator('#lesson-question math').textContent()).match(/−(\d+)t/)?.[1];
+  assert.ok(rate);
+  await page.locator('dialog [name=expression]').fill('1/(s-' + rate + ')');
+  await submit();
+  assert.match(await page.locator('dialog .lesson-result').innerText(), /équivalentes/);
+  await page.locator('dialog [name=expression]').fill('1/(s+' + rate + ')');
+  await submit();
+  assert.match(await page.locator('dialog .lesson-result').innerText(), /Exact/);
+  await page.getByRole('button', { name: 'Fermer' }).tap();
+  await page.getByRole('link', { name: 'Maîtrise' }).tap();
+  await page.getByRole('heading', { name: 'Maîtrise', exact: true }).waitFor();
+  assert.match(await page.locator('.skill-card').filter({ hasText: 'Transformée directe' }).innerText(), /Erreurs rencontrées/);
+  await page.getByRole('link', { name: 'Laboratoire' }).tap();
+  await page.locator('main select[name=family]').selectOption('R');
+  await page.locator('main select[name=leading]').selectOption('N');
+  await page.locator('main input[name=seed]').fill('983');
+  await page.getByRole('button', { name: 'Démarrer la série', exact: true }).tap();
+  const generatedID = new URL(page.url()).hash;
+  assert.match(generatedID, /^#G2-R/);
+  await press('share');
+  assert.equal(new URL(await page.locator('#lab-link').inputValue()).hash, generatedID);
+  await page.getByRole('button', { name: 'Fermer' }).tap();
   await press('direct');
   await page.reload({ waitUntil: 'domcontentloaded' });
   assert.equal(await page.locator('.game').getAttribute('data-domain'), 'laplace');
-  assert.match(new URL(page.url()).hash, /^#G1-R-/);
+  assert.equal(new URL(page.url()).hash, generatedID);
+
+  await page.goto(url + '#FO01');
+  await page.locator('#settings').tap();
+  await page.locator('#playmode').selectOption('expert');
+  await page.getByRole('button', { name: 'Fermer' }).tap();
+  assert.equal(await action('hint').count(), 0);
+  await press('direct');
+  await pick('left');
+  await page.locator('.palette [data-value=linearity]').tap();
+  await pick('left.0');
+  await page.locator('.palette [data-value=evaluate]').tap();
+  await page.locator('dialog [name=construction]').fill('sY+y0');
+  await submit();
+  assert.match(await page.locator('dialog .dialog-error').innerText(), /signe/);
+  await page.locator('dialog [name=construction]').fill('sY-y0');
+  await submit();
+  assert.equal(await page.locator('dialog').isVisible(), false);
   await page.locator('#install').waitFor();
   if (process.env.LAPLACE_BROWSER === 'webkit') {
     await page.locator('#install').tap();
@@ -122,7 +159,7 @@ try {
   assert.equal(await page.locator('#install').isVisible(), false);
   assert.equal(await page.locator('#update').isVisible(), true);
   assert.deepEqual(errors, []);
-  console.log('FO04 et FO07 · parcours tactiles complets à 360 px, saisie contrôlée, génération et reprise hors ligne');
+  console.log('FO04 et FO07, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
 } finally {
   await browser.close();
 }

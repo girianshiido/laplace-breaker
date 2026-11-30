@@ -1,12 +1,14 @@
 # Laplace Breaker
 
-Jeu de résolution d’équations différentielles du premier ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.2 propose neuf exercices et un générateur reproductible. Les seconds membres couvrent les constantes, les rampes et les exponentielles, avec résonance et pôles répétés.
+Jeu de résolution d’équations différentielles du premier ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.3 propose neuf exercices, une académie interactive et un laboratoire à séries reproductibles. Les seconds membres couvrent les constantes, les rampes et les exponentielles, avec résonance et pôles répétés.
 
 [Jouer sur GitHub Pages](https://girianshiido.github.io/laplace-breaker/)
 
 Les blocs de l’équation se sélectionnent à la souris, au clavier ou au toucher. La barre d’opérations permet d’appliquer la même transformation aux deux membres. Le formulaire, les indices et l’historique sont accessibles pendant la résolution. La vérification finale contrôle séparément l’équation différentielle et la condition initiale, en calcul exact. La résolution rédigée peut être imprimée ou exportée en LaTeX.
 
 Les options permettent de travailler en \(s\) ou en \(p\) et d’expliciter l’échelon unité \(U(t)\) ou de rester sur le demi-axe positif. La progression et les réglages sont conservés dans le navigateur. Après mise en cache, la PWA fonctionne hors ligne. À l’installation, la commande **Installer** disparaît et **Mise à jour** se met en évidence dès qu’une nouvelle version est prête.
+
+L’académie couvre les propriétés du premier ordre avec des exercices de construction. Le laboratoire règle le second membre, les pôles, les coefficients, les données initiales et la longueur de série. Les modes guidé, autonome et expert modulent le guidage et les constructions demandées. Le tableau de maîtrise est enregistré localement.
 
 ## Développement
 

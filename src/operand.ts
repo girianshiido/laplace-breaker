@@ -1,18 +1,20 @@
 import { readQ } from './exact.js';
-import { type Expr, C, S, Y, frac, negative, pow, product, sum } from './expression.js';
+import { type Expr, C, S, Y, initial, frac, negative, pow, product, sum } from './expression.js';
 
 /** Small expression grammar for operands in the Laplace domain. */
-export function parseOperand(input: string, variable: 's' | 'p'): Expr {
-  const clean = input.trim().replaceAll('−', '-').replaceAll('×', '*').replaceAll('·', '*').replace(/²/g, '^2');
-  const tokens = clean.match(/\d+|[A-Za-z]|[^\s]/g) ?? [];
+export function parseOperand(input: string, variable: 's' | 'p', allowInitial = false): Expr {
+  const normalized = allowInitial ? input.replace(/\by\s*\(\s*0\s*\)/g, 'y0').replaceAll('y₀', 'y0') : input;
+  const clean = normalized.trim().replaceAll('−', '-').replaceAll('×', '*').replaceAll('·', '*').replace(/²/g, '^2');
+  const tokens = clean.match(/y0|\d+|[A-Za-z]|[^\s]/g) ?? [];
   if (!tokens.length || clean.length > 100 || tokens.length > 32) throw Error('Saisis une expression courte.');
   let index = 0;
   const peek = () => tokens[index];
   const take = () => tokens[index++];
-  const startsFactor = () => ['(', variable, 'Y'].includes(peek()) || /^\d+$/.test(peek() ?? '');
+  const startsFactor = () => ['(', variable, 'Y', 'y0'].includes(peek()) || /^\d+$/.test(peek() ?? '');
   function atom(): Expr {
     const token = take();
     if (token === variable) return S;
+    if (allowInitial && token === 'y0') return initial;
     if (token === 'Y') {
       if (peek() === '(' && tokens[index + 1] === variable && tokens[index + 2] === ')') index += 3;
       return Y;

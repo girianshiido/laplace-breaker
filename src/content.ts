@@ -1,8 +1,9 @@
+import { type LabSpec, readLabID, resolveLab } from './lab.js';
 import { q, over, neg } from './exact.js';
 import { type Equation, C, T, E, derivative, y, product, sum } from './expression.js';
 
 export type Forcing = number | { kind: 'ramp'; scale: number } | { kind: 'exp'; scale: number; rate: number };
-export interface Level { id: string; title: string; description: string; a: number; b: number; forcing: Forcing; initial: number }
+export interface Level { id: string; title: string; description: string; a: number; b: number; forcing: Forcing; initial: number; lab?: LabSpec }
 export const levels: Level[] = [
   { id: 'FO01', title: 'Retour au calme', description: 'Résoudre une équation homogène et identifier un original exponentiel.', a: 1, b: 1, forcing: 0, initial: 2 },
   { id: 'FO02', title: 'Mise en régime', description: 'Traiter une condition initiale nulle et décomposer une fraction à deux pôles.', a: 1, b: 3, forcing: 6, initial: 0 },
@@ -55,6 +56,8 @@ export function findLevel(id: unknown): Level | undefined {
   if (typeof id !== 'string') return undefined;
   const fixed = levels.find(level => level.id === id);
   if (fixed) return fixed;
+  const lab = readLabID(id);
+  if (lab) return resolveLab(lab);
   const match = /^G1-([HCRED])-(0|[1-9a-z][0-9a-z]{0,6})$/.exec(id);
   if (!match) return undefined;
   const seed = parseInt(match[2], 36);

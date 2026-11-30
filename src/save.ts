@@ -1,3 +1,4 @@
+import { type Mode, type Mastery, loadMastery, validMode } from './mastery.js';
 import { type Domain, type Operation, type Action, type Step, apply, initialState, labels } from './engine.js';
 import { findLevel, levels, type Level } from './content.js';
 import { type Path } from './expression.js';
@@ -6,11 +7,11 @@ import { defaultNotation, type Notation } from './render.js';
 export const key = 'laplace-breaker-v1';
 export interface Session { actions: Action[]; cursor: number; steps: Step[]; errors: number; hints: number }
 export interface Save {
-  notation: Notation; sound: boolean; current: string; sessions: Record<string, Session>; completed: string[];
+  mode: Mode; mastery: Mastery; notation: Notation; sound: boolean; current: string; sessions: Record<string, Session>; completed: string[];
 }
 export const fresh = (): Session => ({ actions: [], cursor: 0, steps: [], errors: 0, hints: 0 });
 const defaults = (): Save => ({
-  notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [],
+  mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [],
 });
 
 export function remember(level: Level, session: Session, action: Action) {
@@ -33,8 +34,9 @@ function validAction(value: unknown): value is Action {
   if (['add', 'subtract', 'multiply', 'divide'].includes(kind)) {
     return path(a.source) || (typeof a.input === 'string' && a.input.length <= 100 && ['s', 'p'].includes(String(a.variable)));
   }
+  if (a.variable !== undefined && a.variable !== 's' && a.variable !== 'p') return false;
   return Array.isArray(a.paths) && a.paths.length <= 32 && a.paths.every(path) &&
-    (a.values === undefined || Array.isArray(a.values) && a.values.length <= 3 && a.values.every(v => typeof v === 'string' && v.length <= 40));
+    (a.values === undefined || Array.isArray(a.values) && a.values.length <= 3 && a.values.every(v => typeof v === 'string' && v.length <= (kind === 'derive' || kind === 'split-written' ? 100 : 40)));
 }
 const count = (value: unknown) => Number.isInteger(value) ? Math.min(10000, Math.max(0, Number(value))) : 0;
 export function load(): { data: Save; recovered: boolean } {
@@ -46,10 +48,12 @@ export function load(): { data: Save; recovered: boolean } {
     const stored = JSON.parse(raw);
     if (stored.version !== 1) throw Error();
     data.notation = { variable: stored.notation?.variable === 'p' ? 'p' : 's', causal: stored.notation?.causal !== false };
+    data.mode = validMode(stored.mode);
+    data.mastery = loadMastery(stored.mastery);
     data.sound = stored.sound === true;
     data.current = findLevel(stored.current)?.id ?? '';
-    const gameIds = Object.keys(stored.sessions ?? {}).filter(id => id.startsWith('G1-')).slice(-12);
-    if (data.current.startsWith('G1-') && !gameIds.includes(data.current)) gameIds.push(data.current);
+    const gameIds = Object.keys(stored.sessions ?? {}).filter(id => /^G[12]-/.test(id)).slice(-12);
+    if (/^G[12]-/.test(data.current) && !gameIds.includes(data.current)) gameIds.push(data.current);
     const available = [...levels, ...gameIds.flatMap(id => findLevel(id) ?? [])];
     let recovered = false;
     for (const level of available) {

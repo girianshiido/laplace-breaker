@@ -1,3 +1,7 @@
+import { challengeFor, lessons } from './academy.js';
+import { type Skill, modeLabels, modeDescription, record, skillLabels, validMode } from './mastery.js';
+import { type LabSettings, labDefaults, labID, readLabID, resolveLab } from './lab.js';
+import { type Section, academy, laboratory, nav, progress, sectionOf } from './portal.js';
 import { q } from './exact.js';
 import {
   type Expr, type Path, type Equation, C, S, T, Y, y, E, L, derivative, initial, pow,
@@ -19,6 +23,8 @@ const status = document.querySelector<HTMLElement>('#notice')!;
 const loaded = load();
 const save = loaded.data;
 let level = findLevel(save.current);
+let section: Section = 'campaign';
+let labSettings: LabSettings = { ...labDefaults, mode: save.mode, hints: save.mode !== 'expert' };
 let selected: Path[] = [];
 let inspected: Path | undefined;
 let multi = false;
@@ -36,6 +42,11 @@ let audio: AudioContext | undefined;
 const session = () => save.sessions[level!.id] ??= fresh();
 const current = () => stateOf(level!, session());
 const notation = () => save.notation;
+const mode = () => level?.lab?.settings.mode ?? save.mode;
+const hasFormula = () => level?.lab?.settings.formula ?? true;
+const hasHints = () => level?.lab?.settings.hints ?? mode() !== 'expert';
+const assisted = () => mode() === 'guided' && hasHints() || session().hints > 0;
+const generated = (id: string) => /^G[12]-/.test(id);
 
 const localOps: Local[] = ['linearity', 'scalar', 'evaluate', 'substitute', 'simplify', 'expand', 'factor', 'split', 'identify', 'reorder', 'move', 'common', 'factor-poles', 'cancel-factor'];
 const short: Partial<Record<Operation, string>> = { factor: 'Factoriser par Y', split: 'Éléments simples', identify: 'Identifier l’original', evaluate: 'Calculer', substitute: 'Remplacer y(0)', move: 'Transposer', linearity: 'Scinder la somme', scalar: 'Sortir le coefficient' };
@@ -71,6 +82,7 @@ function sound(success = false) {
 
 function open(title: string, content: string) {
   document.querySelector('#dialog-title')!.textContent = title;
+  body.onchange = null;
   body.innerHTML = content;
   if (!dialog.open) dialog.showModal();
   else dialog.scrollTop = 0;
@@ -91,11 +103,12 @@ function resetUi() {
 }
 function visit(next: Level | undefined) {
   level = next;
+  section = 'campaign';
   save.current = next?.id ?? '';
   if (next) {
     session();
-    const generated = Object.keys(save.sessions).filter(id => id.startsWith('G1-') && id !== next.id);
-    for (const id of generated.slice(0, Math.max(0, generated.length - (next.id.startsWith('G1-') ? 11 : 12)))) {
+    const recentGenerated = Object.keys(save.sessions).filter(id => generated(id) && id !== next.id);
+    for (const id of recentGenerated.slice(0, Math.max(0, recentGenerated.length - (generated(next.id) ? 11 : 12)))) {
       delete save.sessions[id];
       save.completed = save.completed.filter(item => item !== id);
     }
@@ -110,6 +123,18 @@ function visit(next: Level | undefined) {
   app.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
 }
 
+function showSection(next: Section) {
+  level = undefined;
+  section = next;
+  save.current = '';
+  resetUi();
+  history.replaceState(null, '', '#' + next);
+  store();
+  render();
+  window.scrollTo(0, 0);
+  app.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+}
+
 function hero() {
   const previousID = Object.keys(save.sessions).reverse().find(id => save.sessions[id].cursor &&
     save.sessions[id].steps[save.sessions[id].cursor - 1]?.state.domain !== 'complete');
@@ -118,7 +143,7 @@ function hero() {
   const n = notation();
   return `<section class="hero">
     <div><h1>Laplace Breaker</h1><p>Transforme une équation différentielle, isole l’inconnue et retrouve la solution en manipulant les expressions.</p>
-    <div class="hero-actions">${actionButton('level', previous ? 'Reprendre ' + (target.id.startsWith('G1-') ? 'l’exercice généré' : target.id) : 'Commencer ' + target.id, { value: target.id, className: 'primary' })}${actionButton('formula', 'Formulaire', { className: 'quiet' })}${actionButton('generate', 'Exercice aléatoire')}</div></div>
+    <div class="hero-actions">${actionButton('level', previous ? 'Reprendre ' + (generated(target.id) ? 'l’exercice généré' : target.id) : 'Commencer ' + target.id, { value: target.id, className: 'primary' })}${actionButton('formula', 'Formulaire', { className: 'quiet' })}${actionButton('generate', 'Ouvrir le laboratoire')}</div></div>
     <div class="hero-art" aria-hidden="true"><div class="math-strip">${math(L(E(q(-2))), n)}<span>=</span>${math(frac(C(1), poleFactor(q(-2))), n)}</div><canvas id="signal"></canvas></div>
     </section>
     <section aria-labelledby="campaign"><div class="heading-row"><h2 id="campaign">Premier ordre</h2><span class="muted small">${levels.filter(item => save.completed.includes(item.id)).length} / ${levels.length} résolus</span></div>
@@ -185,9 +210,9 @@ function context(state: State) {
   return `<div class="context"><div class="tool-heading"><h2>Sur un bloc</h2></div><p class="muted">${text}</p>
     ${path ? `<div class="children" aria-label="Sous-expressions">${(parentOf(path) ? actionButton('pick', 'Bloc parent', { value: parentOf(path)!, className: 'quiet' }) : '')}
        ${parts.map((e, i) => actionButton('pick', math(e, notation()), { value: `${path}.${i}`, className: suggested === `${path}.${i}` ? 'hint-target' : '', title: x?.kind === 'fraction' ? (i ? 'Dénominateur' : 'Numérateur') : undefined })).join('')}</div>` : ''}
-    <div class="context-buttons">${choices(state).map(op).join('')}</div>
+    <div class="context-buttons">${mode() === 'expert' ? '' : choices(state).map(op).join('')}</div>
     ${armed ? actionButton('clear', 'Annuler la sélection de l’opération', { className: 'quiet' }) : ''}
-    <details id="palette"${paletteOpen ? ' open' : ''}><summary>Toutes les règles locales</summary><div class="palette">${localOps.map(op).join('')}</div></details>
+    <details id="palette"${paletteOpen || mode() === 'expert' ? ' open' : ''}><summary>Toutes les règles locales</summary><div class="palette">${localOps.map(op).join('')}</div></details>
     </div>`;
 }
 function arena(state: State) {
@@ -210,10 +235,11 @@ function arena(state: State) {
     <div class="utility">
     ${actionButton('undo', 'Annuler', { disabled: !session().cursor })}
     ${actionButton('redo', 'Rétablir', { disabled: session().cursor === session().actions.length })}
-    ${actionButton('hint', 'Indice', { disabled: resolved })}
-    ${actionButton('formula', 'Formulaire')}
+    ${hasHints() ? actionButton('hint', 'Indice', { disabled: resolved }) : ''}
+    ${hasFormula() ? actionButton('formula', 'Formulaire') : ''}
     ${actionButton('history', 'Étapes')}
     ${actionButton('restart', 'Rejouer', { disabled: !session().cursor })}
+    ${level!.lab ? actionButton('share', 'Partager') : ''}
     </div>
     <p class="feedback ${mood}" role="status">${escape(message || (resolved ? 'Équation et condition initiale vérifiées exactement.' : level!.description))}</p>
     </section>`;
@@ -231,7 +257,9 @@ function toolbar(state: State) {
 function result(state: State) {
   const n = notation();
   const index = levels.findIndex(item => item.id === level!.id);
-  const next = index >= 0 ? levels[index + 1] : undefined;
+  const lab = level!.lab;
+  const next = index >= 0 ? levels[index + 1] : lab && (!lab.settings.count || lab.index + 1 < lab.settings.count)
+    ? findLevel(labID({ ...lab, index: lab.index + 1 })) : undefined;
   return `<section class="result-card" aria-labelledby="result-title"><div><h2 id="result-title">Solution vérifiée</h2>
     <div class="equation-readout">${equationHTML(state.equation, n, state.domain)}</div>
     <p class="muted">${n.causal ? 'Prolongement causal de la solution sur t ≥ 0.' : 'Solution du problème de Cauchy sur t ≥ 0.'}</p>
@@ -242,10 +270,12 @@ function result(state: State) {
 }
 function game() {
   const state = current();
+  if (mode() === 'guided' && hasHints() && !hintDepth && !selected.length && session().cursor <= 8 && state.domain !== 'complete') hint(false);
+  const lab = level!.lab;
   const domains = ['Temps initial', 'Laplace', 'Retour au temps'];
   const active = state.domain === 'time' ? 0 : state.domain === 'laplace' ? 1 : 2;
   return `<section class="game" data-domain="${state.domain}">
-    <div class="game-top"><div class="title-group">${actionButton('home', '‹', { className: 'quiet', title: 'Revenir aux exercices' })}<div><span class="level-code">${level!.id}</span><h1 tabindex="-1">${level!.title}</h1></div></div><span class="save-state">${saved ? '✓ Sauvegardé' : 'Non enregistré'}</span></div>
+    <div class="game-top"><div class="title-group">${actionButton('home', '‹', { className: 'quiet', title: 'Revenir aux exercices' })}<div><span class="level-code">${lab ? 'Exercice ' + (lab.index + 1) + (lab.settings.count ? ' / ' + lab.settings.count : '') : level!.id} · ${modeLabels[mode()]}</span><h1 tabindex="-1">${level!.title}</h1></div></div><span class="save-state">${saved ? '✓ Sauvegardé' : 'Non enregistré'}</span></div>
     <ol class="route" aria-label="Domaines de résolution">${domains.map((name, i) => `<li class="${i === active ? 'current' : i < active ? 'past' : ''}"${i === active ? ' aria-current="step"' : ''}>${name}</li>`).join('')}</ol>
     <div class="game-grid">${arena(state)}${state.domain !== 'complete' ? toolbar(state) : ''}</div>
     ${state.domain === 'complete' ? result(state) : ''}</section>`;
@@ -257,7 +287,12 @@ function render() {
   const active = document.activeElement as HTMLElement | null;
   const action = active?.dataset.action;
   const value = active?.dataset.value;
-  app.innerHTML = level ? game() : hero();
+  if (level) app.innerHTML = game();
+  else {
+    const content = section === 'academy' ? academy(save.mastery) : section === 'lab' ? laboratory(labSettings)
+      : section === 'mastery' ? progress(save.mastery) : hero();
+    app.innerHTML = nav(section) + content;
+  }
   const next = app.querySelector<HTMLElement>('.arena-scroll');
   if (next && !flash) next.scrollLeft = scroll;
   if (action) Array.from(app.querySelectorAll<HTMLButtonElement>('button[data-action]'))
@@ -277,9 +312,22 @@ function setPlots() {
 }
 window.addEventListener('resize', setPlots);
 
-function report(error: unknown, modal = false) {
+function practiced(kind: Operation, node?: Expr): Skill | undefined {
+  switch (kind) {
+    case 'derive': case 'substitute': return 'derivative';
+    case 'evaluate': return node?.kind === 'L' && node.child.kind === 'derivative' ? 'derivative' : 'direct';
+    case 'linearity': case 'scalar': return 'linearity';
+    case 'identify': return 'inverse';
+    case 'split': case 'split-written': return 'fractions';
+    case 'validate': return 'order1';
+    case 'add': case 'subtract': case 'multiply': case 'divide': case 'move': case 'swap':
+    case 'factor': case 'factor-poles': case 'common': case 'cancel-factor': case 'simplify': case 'expand': return 'algebra';
+  }
+}
+function report(error: unknown, modal = false, skill?: Skill) {
   const text = functionLabel(error instanceof Error ? error.message : String(error), notation());
   session().errors++;
+  if (skill) record(save.mastery, skill, text, assisted());
   store();
   mood = 'error';
   message = text;
@@ -291,8 +339,11 @@ function report(error: unknown, modal = false) {
 }
 
 function perform(action: Action, modal = false) {
+  let skill: Skill | undefined;
   try {
+    skill = practiced(action.kind, 'paths' in action && action.paths.length ? at(current().equation, action.paths[0]) : undefined);
     const step = remember(level!, session(), action);
+    if (skill) record(save.mastery, skill, null, assisted());
     if (modal) dialog.close();
     resetUi();
     const op = action.kind;
@@ -307,7 +358,7 @@ function perform(action: Action, modal = false) {
     store();
     sound(op === 'validate');
     render();
-  } catch (error) { report(error, modal); }
+  } catch (error) { report(error, modal, skill); }
 }
 
 function plain(e: Expr, n: Notation): string {
@@ -355,6 +406,22 @@ function useRule(rule: Local) {
   const node = at(state.equation, paths[0]);
   const n = notation();
   try {
+    if (mode() === 'expert' && paths.length === 1 && (rule === 'split' || rule === 'evaluate' && node.kind === 'L' && node.child.kind === 'derivative')) {
+      const kind = rule === 'split' ? 'split-written' : 'derive';
+      if (kind === 'split-written') fractionForWorkshop(node, level!);
+      const help = kind === 'derive' ? 'Utilise y0 pour la valeur initiale y(0).' : 'Saisis une somme de fractions. Mets les numérateurs rationnels et les dénominateurs entre parenthèses.';
+      open(labels[kind], `<div class="equation-readout">${math(node, n)}</div><p>${help}</p>
+        <form><label class="field">Expression <input name="construction" class="math-field" maxlength="100" autocomplete="off" spellcheck="false" required></label>
+        ${keys([n.variable, 'Y', 'y0', '−', '+', '/', '(', ')', '²', '×'])}
+        <p class="dialog-error" role="alert"></p><button class="primary" type="submit">Vérifier l’expression</button></form>`);
+      bindMathKeys();
+      body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
+        event.preventDefault();
+        const value = new FormData(event.currentTarget as HTMLFormElement).get('construction');
+        perform({ kind, paths, values: [String(value)], variable: n.variable }, true);
+      };
+      return;
+    }
     if (rule === 'split' && paths.length === 1) {
       const workshop = fractionForWorkshop(node, level!);
       const fields = workshop.factors.map((_, index) => {
@@ -390,7 +457,7 @@ function useRule(rule: Local) {
       return;
     }
     perform({ kind: rule, paths });
-  } catch (error) { report(error); }
+  } catch (error) { report(error, false, practiced(rule, node)); }
 }
 
 function useGlobal(op: Global) {
@@ -415,22 +482,38 @@ function useGlobal(op: Global) {
   };
 }
 
-function formula() {
+type FormulaGroup = 'usual' | 'rules' | 'inverse' | 'algebra';
+function formula(group: FormulaGroup = 'usual') {
+  if (level && !hasFormula()) return;
+  const tabs: Record<FormulaGroup, string> = { usual: 'Formes usuelles', rules: 'Linéarité et dérivation', inverse: 'Inversion', algebra: 'Algèbre' };
   const n = notation();
   const v = n.variable;
-  const rules: Array<[string, string, string]> = [
-    ['Constante', equationHTML({ left: L(C(1)), right: frac(C(1), S) }, n, 'laplace'), `Plus généralement, la transformée d’une constante c vaut c/${v}.`],
-    ['Exponentielle', equationHTML({ left: L(E(q(-2))), right: frac(C(1), poleFactor(q(-2))) }, n, 'laplace'), `Pour eᵃᵗ, le dénominateur est ${v} − a. La formule inverse se lit de droite à gauche.`],
-    ['Rampe', equationHTML({ left: L(T), right: frac(C(1), pow(S, 2)) }, n, 'laplace'), 'Le pôle en zéro est double.'],
-    ['Pôle répété', equationHTML({ left: L(product(T, E(q(-2)))), right: frac(C(1), pow(poleFactor(q(-2)), 2)) }, n, 'laplace'), `En général, 1/(${v} − a)ᵐ a pour original tᵐ⁻¹eᵃᵗ/(m−1)! sur t ≥ 0.`],
-    ['Inconnue', equationHTML({ left: L(y), right: Y }, n, 'laplace'), 'Cette égalité définit le symbole de l’inconnue transformée.'],
-    ['Dérivée', equationHTML({ left: L(derivative), right: sum(product(S, Y), product(C(-1), initial)) }, n, 'laplace'), 'La valeur initiale est prise à droite. On transforme la dérivée de y sur le demi-axe positif.'],
-    ['Linéarité', '', 'Sépare les termes d’une somme et sors les coefficients constants. La règle vaut aussi pour la transformée inverse.'],
-    ['Éléments simples', '', 'Pour chaque pôle d’ordre m, prévois une fraction pour chacune des puissances du facteur, de 1 à m. Identifie les numérateurs après mise au même dénominateur.'],
+  const rules: Array<[FormulaGroup, string, string, string, Local?]> = [
+    ['usual', 'Constante', equationHTML({ left: L(C(1)), right: frac(C(1), S) }, n, 'laplace'), `Plus généralement, la transformée d’une constante c vaut c/${v}.`],
+    ['usual', 'Exponentielle', equationHTML({ left: L(E(q(-2))), right: frac(C(1), poleFactor(q(-2))) }, n, 'laplace'), `Pour eᵃᵗ, le dénominateur est ${v} − a. La formule inverse se lit de droite à gauche.`],
+    ['usual', 'Rampe', equationHTML({ left: L(T), right: frac(C(1), pow(S, 2)) }, n, 'laplace'), 'Le pôle en zéro est double.'],
+    ['inverse', 'Pôle simple', equationHTML({ left: { kind: 'I', child: frac(C(1), poleFactor(q(-2))) }, right: E(q(-2)) }, { ...n, causal: false }, 'laplace'), n.causal ? 'Pour le prolongement causal, multiplie l’original par U(t).' : 'L’original est défini sur t ≥ 0.', 'identify'],
+    ['inverse', 'Pôle répété', equationHTML({ left: L(product(T, E(q(-2)))), right: frac(C(1), pow(poleFactor(q(-2)), 2)) }, n, 'laplace'), `En général, 1/(${v} − a)ᵐ a pour original tᵐ⁻¹eᵃᵗ/(m−1)! sur t ≥ 0.`],
+    ['rules', 'Inconnue', equationHTML({ left: L(y), right: Y }, n, 'laplace'), 'Cette égalité définit le symbole de l’inconnue transformée.'],
+    ['rules', 'Dérivée', equationHTML({ left: L(derivative), right: sum(product(S, Y), product(C(-1), initial)) }, n, 'laplace'), 'La valeur initiale est prise à droite. On transforme la dérivée de y sur le demi-axe positif.'],
+    ['rules', 'Linéarité', '', 'Sépare les termes d’une somme et sors les coefficients constants. La règle vaut aussi pour la transformée inverse.', 'linearity'],
+    ['algebra', 'Éléments simples', '', 'Pour chaque pôle d’ordre m, prévois une fraction pour chacune des puissances du facteur, de 1 à m. Identifie les numérateurs après mise au même dénominateur.', 'split'],
   ];
-  open('Formulaire', `<p>Sur le demi-axe positif, la transformée unilatérale est ${integralMarkup(n)}. Pour une fonction continue par morceaux et d’ordre exponentiel, elle existe lorsque Re(${v}) est assez grand.</p>
+  open('Formulaire', `<div class="lesson-controls" aria-label="Rubriques du formulaire">${Object.entries(tabs).map(([id, name]) =>
+    `<button type="button" data-formula-group="${id}" aria-pressed="${group === id}" class="${group === id ? 'primary' : ''}">${name}</button>`).join('')}</div>
+    ${group === 'usual' ? `<p>Sur le demi-axe positif, la transformée unilatérale est ${integralMarkup(n)}. Pour une fonction continue par morceaux et d’ordre exponentiel, elle existe lorsque Re(${v}) est assez grand.</p>` : ''}
     ${n.causal ? '<p class="muted">U(t) indique le prolongement par zéro. En particulier, y′(t)U(t) désigne le prolongement de la dérivée classique.</p>' : ''}
-    <ul class="formula-list">${rules.map(([title, expression, desc]) => `<li><strong>${title}</strong>${expression ? `<div class="equation-readout">${expression}</div>` : ''}<p class="muted">${desc}</p></li>`).join('')}</ul>`);
+    <ul class="formula-list">${rules.filter(([key]) => key === group).map(([, title, expression, desc, operation]) => `<li><strong>${title}</strong>${expression ? `<div class="equation-readout">${expression}</div>` : ''}<p class="muted">${desc}</p>
+      ${level && mode() !== 'expert' && operation && current().domain !== 'complete' ? `<button type="button" data-use-rule="${operation}">Utiliser cette règle</button>` : ''}</li>`).join('')}</ul>`);
+  for (const button of body.querySelectorAll<HTMLButtonElement>('[data-formula-group]')) button.onclick = () => {
+    const target = button.dataset.formulaGroup as FormulaGroup;
+    formula(target);
+    body.querySelector<HTMLButtonElement>('[data-formula-group="' + target + '"]')?.focus();
+  };
+  for (const button of body.querySelectorAll<HTMLButtonElement>('[data-use-rule]')) button.onclick = () => {
+    dialog.close();
+    useRule(button.dataset.useRule as Local);
+  };
 }
 function integralMarkup(n: Notation) {
   return `<math><mrow><mi>ℒ</mi><mo>(</mo><mi>f</mi><mo>(</mo><mi>t</mi><mo>)</mo>${n.causal ? '<mi>U</mi><mo>(</mo><mi>t</mi><mo>)</mo>' : ''}<mo>)</mo><mo>=</mo><msubsup><mo>∫</mo><mn>0</mn><mi>∞</mi></msubsup><mi>f</mi><mo>(</mo><mi>t</mi><mo>)</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>${n.variable}</mi><mi>t</mi></mrow></msup><mi mathvariant="normal">d</mi><mi>t</mi></mrow></math>`;
@@ -439,12 +522,19 @@ function settings() {
   const n = notation();
   open('Options', `<label class="field">Variable de Laplace <select id="variable"><option value="s"${n.variable === 's' ? ' selected' : ''}>s</option><option value="p"${n.variable === 'p' ? ' selected' : ''}>p</option></select></label>
     <label class="toggle"><input id="causal" type="checkbox"${n.causal ? ' checked' : ''}> Afficher explicitement l’échelon unité U(t)</label>
+    <label class="field">Mode de résolution <select id="playmode">${Object.entries(modeLabels).map(([id, label]) => `<option value="${id}"${save.mode === id ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+    <p class="muted" id="settings-mode-help">${modeDescription[save.mode]}</p>
     <label class="toggle"><input id="sound" type="checkbox"${save.sound ? ' checked' : ''}> Jouer les bruitages</label>
     <p class="muted">La notation s’applique à l’équation, au formulaire et à la rédaction.</p>`);
   body.onchange = event => {
     const target = event.target as HTMLInputElement | HTMLSelectElement;
     if (target.id === 'variable') save.notation = { ...save.notation, variable: target.value === 'p' ? 'p' : 's' };
     if (target.id === 'causal' && target instanceof HTMLInputElement) save.notation = { ...save.notation, causal: target.checked };
+    if (target.id === 'playmode') {
+      save.mode = validMode(target.value);
+      labSettings = { ...labSettings, mode: save.mode, hints: save.mode !== 'expert' };
+      body.querySelector('#settings-mode-help')!.textContent = modeDescription[save.mode];
+    }
     if (target.id === 'sound' && target instanceof HTMLInputElement) { save.sound = target.checked; sound(); }
     message = '';
     store();
@@ -513,16 +603,109 @@ function verification() {
     <p>La valeur en zéro est ${initialHTML(n, level!.initial)}. Chaque terme contenant une puissance positive de t s’annule en zéro.</p>`);
 }
 
-function generate() {
-  open('Exercice aléatoire', `<form><label class="field">Type de second membre
-    <select name="family">${Object.entries(families).map(([id, title]) => `<option value="${id}">${title}</option>`).join('')}</select>
-    </label><button class="primary" type="submit">Générer</button></form>`);
-  body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
+function launchLab(form: HTMLFormElement) {
+  const data = new FormData(form);
+  const numberOfExercises = Number(data.get('count')) as LabSettings['count'];
+  const settings = {
+    family: data.get('family'), poles: data.get('poles'), initial: data.get('initial'), leading: data.get('leading'),
+    mode: validMode(data.get('mode')), formula: data.has('formula'), hints: data.has('hints'), count: numberOfExercises,
+  } as LabSettings;
+  const seedText = String(data.get('seed') ?? '');
+  const seed = seedText ? Number(seedText) : crypto.getRandomValues(new Uint32Array(1))[0];
+  const spec = readLabID(labID({ settings, seed, index: 0 }));
+  if (!Number.isInteger(seed) || !spec) {
+    form.querySelector('[role=alert]')!.textContent = 'Vérifie la compatibilité des pôles et du second membre, ainsi que la graine (entre 0 et 4 294 967 295).';
+    return;
+  }
+  labSettings = settings;
+  visit(resolveLab(spec));
+}
+
+function shareLab() {
+  const lab = level!.lab!;
+  const link = new URL('./', location.href);
+  link.hash = labID({ ...lab, index: 0 });
+  open('Partager cette série', `<p>Graine ${lab.seed}. Le lien ouvre le premier exercice avec les mêmes paramètres.</p>
+    <label class="field">Lien de la série <input id="lab-link" type="url" readonly value="${escape(link.href)}"></label>
+    <button class="primary" id="copy-lab" type="button">Copier le lien</button>`);
+  const field = body.querySelector<HTMLInputElement>('#lab-link')!;
+  const button = body.querySelector<HTMLButtonElement>('#copy-lab')!;
+  button.onclick = async () => {
+    try { await navigator.clipboard.writeText(field.value); button.textContent = 'Lien copié'; }
+    catch { field.focus(); field.select(); }
+  };
+}
+
+function lesson(skill: Skill, round = save.mastery[skill]?.attempts ?? 0) {
+  const content = lessons[skill];
+  const n = notation();
+  const work = challengeFor(skill, n, round);
+  if (!work) {
+    open(skillLabels[skill], `<p>${content.objective}</p><p>${content.property}</p><button type="button" id="lesson-full" class="primary">Résoudre FO04</button>`);
+    body.querySelector<HTMLButtonElement>('#lesson-full')!.onclick = () => { dialog.close(); visit(findLevel('FO04')); };
+    return;
+  }
+  const guided = save.mode === 'guided';
+  const fields = work.fields.map(field => `<label class="field">${escape(field.label)}
+    <input class="math-field" name="${field.name}" maxlength="${field.expression ? 100 : 40}" autocomplete="off" spellcheck="false" required></label>`).join('');
+  const curve = work.curve ? `<div class="lesson-controls"><button type="button" data-curve="positive" aria-pressed="true">Demi-axe positif</button>
+    <button type="button" data-curve="causal" aria-pressed="false">Prolongement par zéro</button></div><canvas class="lesson-chart" role="img" aria-label="Courbe sur le demi-axe positif"></canvas>` : '';
+  const split = work.split ? '<button type="button" id="lesson-split">Scinder la transformée</button>' : '';
+  const example = `<details class="lesson-example"${guided ? ' open' : ''}><summary>Propriété et exemple</summary><p>${content.property}</p><div class="equation-readout">${work.example}</div></details>`;
+  open(skillLabels[skill], `<p>${content.objective}</p>${example}<p>${work.prompt}</p>
+    <div class="equation-readout" id="lesson-question">${work.question}</div>${curve}${split}
+    <form>${fields}${keys(work.fields.some(field => field.expression) ? [n.variable, 'Y', 'y0', '+', '−', '/', '(', ')', '²', '×'] : ['−', '/'])}
+       <p class="lesson-result dialog-error" role="status"></p><button class="primary" type="submit">Vérifier</button>
+       <button id="lesson-next" type="button" hidden>Autre exemple</button></form>`);
+  bindMathKeys();
+  let helpUsed = guided;
+  body.querySelector<HTMLDetailsElement>('.lesson-example')!.ontoggle = event => {
+    if ((event.currentTarget as HTMLDetailsElement).open) helpUsed = true;
+  };
+  if (work.curve) {
+    const canvas = body.querySelector<HTMLCanvasElement>('canvas')!;
+    const rate = work.curve.rate;
+    const plot = (causal: boolean) => {
+      canvas.ariaLabel = causal ? 'Prolongement par zéro de l’exponentielle' : 'Courbe sur le demi-axe positif';
+      drawPlot(canvas, { id: '', title: '', description: '', a: 1, b: -rate, forcing: 0, initial: 1 },
+        [{ rate: q(rate), degree: 0, coefficient: q(1) }], causal);
+    };
+    plot(false);
+    const buttons = [...body.querySelectorAll<HTMLButtonElement>('[data-curve]')];
+    for (const button of buttons) button.onclick = () => {
+      helpUsed = true;
+      for (const other of buttons) other.setAttribute('aria-pressed', String(other === button));
+      plot(button.dataset.curve === 'causal');
+    };
+  }
+  const splitButton = body.querySelector<HTMLButtonElement>('#lesson-split');
+  if (splitButton) splitButton.onclick = () => {
+    body.querySelector('#lesson-question')!.innerHTML = work.split!;
+    splitButton.disabled = true;
+    helpUsed = true;
+  };
+  const form = body.querySelector<HTMLFormElement>('form')!;
+  const output = form.querySelector<HTMLElement>('.lesson-result')!;
+  const verify = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+  const again = form.querySelector<HTMLButtonElement>('#lesson-next')!;
+  again.onclick = () => lesson(skill, round + 1);
+  form.onsubmit = event => {
     event.preventDefault();
-    const family = new FormData(event.currentTarget as HTMLFormElement).get('family') as Family;
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-    dialog.close();
-    visit(generatedLevel(family, seed));
+    if (verify.disabled) return;
+    const values = [...new FormData(form).values()].map(String);
+    try {
+      output.textContent = work.check(values);
+      output.classList.add('success');
+      record(save.mastery, skill, null, helpUsed);
+      verify.disabled = true;
+      again.hidden = false;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      output.textContent = message;
+      record(save.mastery, skill, message, helpUsed);
+    }
+    store();
+    render();
   };
 }
 
@@ -533,7 +716,7 @@ function readyToInvert(e: Expr): boolean {
   try { inverseModel(frac(C(1), term.bottom)); return true; } catch { return false; }
 }
 
-function hint() {
+function hint(manual = true) {
   const state = current();
   const { equation } = state;
   const n = notation();
@@ -607,6 +790,7 @@ function hint() {
       }
     }
   }
+  if (!manual) { suggested = path; return; }
   session().hints++;
   ++hintDepth;
   message = functionLabel(hintDepth > 1 && detail ? detail : text, n);
@@ -633,7 +817,9 @@ app.addEventListener('click', event => {
   switch (action) {
     case 'home': visit(undefined); break;
     case 'level': visit(findLevel(value)); break;
-    case 'generate': generate(); break;
+    case 'generate': showSection('lab'); break;
+    case 'lesson': lesson(value as Skill); break;
+    case 'share': shareLab(); break;
     case 'formula': formula(); break;
     case 'pick': pick(value as Path); break;
     case 'multi': multi = !multi; if (!multi) selected = selected.slice(-1); render(); break;
@@ -646,12 +832,27 @@ app.addEventListener('click', event => {
       resetUi();
       message = action === 'undo' ? 'Étape annulée.' : 'Étape rétablie.';
       store(); render(); break;
-    case 'hint': hint(); break;
+    case 'hint': if (hasHints()) hint(); break;
     case 'history': showHistory(); break;
     case 'writing': showHistory(true); break;
     case 'verification': verification(); break;
     case 'restart': restart(); break;
   }
+});
+app.addEventListener('submit', event => {
+  const form = event.target as HTMLFormElement;
+  if (form.dataset.action !== 'start-lab') return;
+  event.preventDefault();
+  launchLab(form);
+});
+app.addEventListener('change', event => {
+  const select = event.target as HTMLSelectElement;
+  const form = select.form;
+  if (select.name !== 'mode' || form?.dataset.action !== 'start-lab') return;
+  const currentMode = validMode(select.value);
+  const hints = form.querySelector<HTMLInputElement>('[name=hints]')!;
+  hints.checked = currentMode !== 'expert';
+  form.querySelector('#lab-mode-help')!.textContent = modeDescription[currentMode];
 });
 document.querySelector<HTMLButtonElement>('#home')!.onclick = () => visit(undefined);
 document.querySelector<HTMLButtonElement>('#settings')!.onclick = settings;
@@ -688,8 +889,13 @@ initPwa({
   save: store, status: notice,
   installHelp,
 });
-const fromHash = () => findLevel(location.hash.slice(1));
-window.addEventListener('hashchange', () => visit(fromHash()));
-if (fromHash()) visit(fromHash());
+function fromHash() {
+  const hash = location.hash.slice(1);
+  const target = sectionOf(hash);
+  if (target) showSection(target);
+  else visit(findLevel(hash));
+}
+window.addEventListener('hashchange', fromHash);
+if (location.hash) fromHash();
 else render();
 if (loaded.recovered) notice('Une partie de la sauvegarde a été restaurée jusqu’à la dernière étape valide.');

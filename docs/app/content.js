@@ -1,3 +1,4 @@
+import { readLabID, resolveLab } from './lab.js';
 import { q, over, neg } from './exact.js';
 import { C, T, E, derivative, y, product, sum } from './expression.js';
 export const levels = [
@@ -63,6 +64,9 @@ export function findLevel(id) {
     const fixed = levels.find(level => level.id === id);
     if (fixed)
         return fixed;
+    const lab = readLabID(id);
+    if (lab)
+        return resolveLab(lab);
     const match = /^G1-([HCRED])-(0|[1-9a-z][0-9a-z]{0,6})$/.exec(id);
     if (!match)
         return undefined;

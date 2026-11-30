@@ -94,6 +94,8 @@ export function explain(operation, n, operand = '') {
         direct: n.causal ? 'On applique la transformée de Laplace aux deux membres. Chaque terme sur t ≥ 0 est prolongé par zéro. Y est la transformée de y(t)U(t).' : 'On applique la transformée de Laplace aux deux membres sur t ≥ 0 et on note Y la transformée de y.',
         linearity: 'Par linéarité, la transformée d’une somme est la somme des transformées.',
         scalar: 'Par linéarité, on sort le coefficient constant de la transformée.',
+        derive: 'On construit la transformée de la dérivée en soustrayant la donnée initiale.',
+        'split-written': 'On construit une somme d’éléments simples et on vérifie son équivalence.',
         evaluate: 'On applique la formule de transformée directe au bloc choisi.',
         substitute: 'On remplace y(0) par la valeur initiale donnée.',
         add: `On ajoute ${operand} à chacun des deux membres.`,

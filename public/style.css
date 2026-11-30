@@ -181,3 +181,29 @@ dialog::backdrop{background:#070b16bd}
   dialog::backdrop,.dialog-actions,#close-dialog{display:none!important}
   .history li{break-inside:avoid}
 }
+
+.section-nav{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 1rem}
+.section-nav a{min-height:44px;display:inline-flex;align-items:center;padding:.5rem .85rem;border:1px solid var(--line);border-radius:.68rem;color:var(--text);text-decoration:none;font-weight:650}
+.section-nav a[aria-current=page]{background:#243a49;border-color:var(--mint);color:var(--mint)}
+.section-nav a:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+.portal{display:grid;gap:.65rem}
+.portal>p{margin:0 0 .45rem;max-width:70ch}
+.portal-grid,.lab-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.75rem}
+.lesson-card,.skill-card,.lab-form{border:1px solid var(--line);border-radius:1rem;background:var(--surface);padding:1rem}
+.lesson-card{text-align:left;display:flex;flex-direction:column;justify-content:space-between;align-items:start;gap:.6rem;min-height:8.5rem}
+.lesson-card strong{font:650 1.15rem/1.2 Outfit,system-ui}
+.lesson-card span,.skill-card dd{color:var(--sub)}
+.lesson-card small,.skill-status{color:var(--mint)}
+.skill-card dl{padding:0;margin:.55rem 0}
+.skill-card dl div{display:flex;justify-content:space-between;gap:.75rem}
+.skill-card dd{margin:0}
+.skill-card button{margin-top:.45rem}
+.lab-form .field{display:grid;gap:.35rem;align-content:start;margin:.1rem 0}
+.lab-form .field select,.lab-form .field input:not([type=checkbox]){width:100%;margin:0}
+.lab-form [role=alert]:empty{display:none}
+.lesson-example{margin:.75rem 0;padding:.65rem;border:1px solid var(--line);border-radius:.6rem}
+.lesson-example summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.lesson-controls{display:flex;flex-wrap:wrap;gap:.4rem;margin:.5rem 0}
+.lesson-chart{width:100%;height:8.5rem;display:block;border:1px solid var(--line);border-radius:.6rem}
+.lesson-result{font-weight:600}
+.lesson-result.success{color:var(--mint)}

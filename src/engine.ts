@@ -1,3 +1,4 @@
+import { firstDerivative, writtenSplit } from './construction.js';
 import { type RF, q, eq, zero, one, neg, plus, times, readQ, rf, rEq, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
 import {
   type Equation, type Expr, type Path, type Affine, at, replace, sideOf, parentOf, serialize, same, contains,
@@ -12,12 +13,12 @@ import { parseOperand } from './operand.js';
 
 export type Domain = 'time' | 'laplace' | 'inverse' | 'complete';
 export interface State { equation: Equation; domain: Domain; exclusions: RF[] }
-export type Local = 'linearity' | 'scalar' | 'evaluate' | 'substitute' | 'simplify' | 'expand' | 'factor' | 'split' | 'identify' | 'reorder' | 'move' | 'common' | 'factor-poles' | 'cancel-factor';
+export type Local = 'linearity' | 'scalar' | 'evaluate' | 'substitute' | 'simplify' | 'expand' | 'factor' | 'split' | 'identify' | 'reorder' | 'move' | 'common' | 'factor-poles' | 'cancel-factor' | 'derive' | 'split-written';
 export type Global = 'add' | 'subtract' | 'multiply' | 'divide';
 export type Operation = Local | Global | 'direct' | 'inverse' | 'validate' | 'swap';
 export type Action =
   | { kind: 'direct' | 'inverse' | 'validate' | 'swap' }
-  | { kind: Local; paths: Path[]; values?: string[] }
+  | { kind: Local; paths: Path[]; values?: string[]; variable?: 's' | 'p' }
   | { kind: Global; input: string; variable: 's' | 'p' }
   | { kind: Global; source: Path };
 export interface Step { action: Action; state: State; operand?: Expr; intermediate?: Equation }
@@ -31,8 +32,9 @@ export const labels: Record<Operation, string> = {
   identify: 'Identifier l’original', reorder: 'Réordonner', move: 'Transposer le terme',
   add: 'Ajouter aux deux membres', subtract: 'Soustraire aux deux membres',
   multiply: 'Multiplier les deux membres', divide: 'Diviser les deux membres',
+  derive: 'Construire la formule de dérivation', 'split-written': 'Construire les éléments simples',
   validate: 'Vérifier la solution', swap: 'Échanger les membres',
-  common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Annuler un facteur commun',
+  common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Simplifier par un facteur commun',
 };
 
 function proportional(left: Affine, right: Affine) {
@@ -227,7 +229,7 @@ export function apply(level: Level, state: State, action: Action): Step {
   const { path, value, selection } = localTarget(state, action.paths);
   if (selection.length && action.kind !== 'factor') throw Error('Sélectionne un bloc unique pour cette opération.');
   const insideInverse = path.split('.').slice(0, -1).some((_, i, parts) => at(equation, parts.slice(0, i + 1).join('.') as Path).kind === 'I');
-  if (['common', 'cancel-factor', 'factor-poles', 'split'].includes(action.kind) && domain !== 'laplace' && !insideInverse) {
+  if (['common', 'cancel-factor', 'factor-poles', 'split', 'split-written'].includes(action.kind) && domain !== 'laplace' && !insideInverse) {
     throw Error('Sélectionne une expression algébrique du domaine de Laplace.');
   }
   let next: Expr;
@@ -235,6 +237,11 @@ export function apply(level: Level, state: State, action: Action): Step {
     case 'linearity': next = linearity(value); break;
     case 'scalar': next = extract(value); break;
     case 'evaluate': next = evaluate(value); break;
+    case 'derive': {
+      if (value.kind !== 'L' || value.child.kind !== 'derivative') throw Error('Sélectionne la transformée de la dérivée.');
+      next = firstDerivative(action.values?.[0] ?? '', action.variable ?? 's');
+      break;
+    }
     case 'substitute': {
       if (value.kind !== 'initial') throw Error('Sélectionne le bloc de la condition initiale y(0).');
       next = C(level.initial);
@@ -252,6 +259,11 @@ export function apply(level: Level, state: State, action: Action): Step {
     case 'cancel-factor': next = cancelFactor(value); break;
     case 'factor': next = factor(value, selection); break;
     case 'split': next = split(value, level, action.values ?? []); break;
+    case 'split-written': {
+      fractionForWorkshop(value, level);
+      next = writtenSplit(value, action.values?.[0] ?? '', action.variable ?? 's');
+      break;
+    }
     case 'identify': next = identify(value, action.values ?? []); break;
     case 'reorder': {
       if (value.kind !== 'sum') throw Error('Sélectionne une somme de termes à réordonner.');
