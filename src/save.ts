@@ -1,6 +1,6 @@
 import { type Domain, type Operation, type Action, type Step, apply, initialState, labels } from './engine.js';
-import { levels, type Level } from './content.js';
-import { type Path, at } from './expression.js';
+import { findLevel, levels, type Level } from './content.js';
+import { type Path } from './expression.js';
 import { defaultNotation, type Notation } from './render.js';
 
 export const key = 'laplace-breaker-v1';
@@ -28,13 +28,13 @@ function validAction(value: unknown): value is Action {
   const a = value as Record<string, unknown>;
   if (typeof a.kind !== 'string' || !Object.hasOwn(labels, a.kind)) return false;
   const kind = a.kind as Operation;
-  if (kind === 'direct' || kind === 'inverse' || kind === 'validate') return true;
+  if (kind === 'direct' || kind === 'inverse' || kind === 'validate' || kind === 'swap') return true;
   const path = (p: unknown): p is Path => typeof p === 'string' && /^(left|right)(\.\d{1,2}){0,16}$/.test(p);
   if (['add', 'subtract', 'multiply', 'divide'].includes(kind)) {
     return path(a.source) || (typeof a.input === 'string' && a.input.length <= 100 && ['s', 'p'].includes(String(a.variable)));
   }
   return Array.isArray(a.paths) && a.paths.length <= 32 && a.paths.every(path) &&
-    (a.values === undefined || Array.isArray(a.values) && a.values.length <= 2 && a.values.every(v => typeof v === 'string' && v.length <= 40));
+    (a.values === undefined || Array.isArray(a.values) && a.values.length <= 3 && a.values.every(v => typeof v === 'string' && v.length <= 40));
 }
 const count = (value: unknown) => Number.isInteger(value) ? Math.min(10000, Math.max(0, Number(value))) : 0;
 export function load(): { data: Save; recovered: boolean } {
@@ -47,9 +47,12 @@ export function load(): { data: Save; recovered: boolean } {
     if (stored.version !== 1) throw Error();
     data.notation = { variable: stored.notation?.variable === 'p' ? 'p' : 's', causal: stored.notation?.causal !== false };
     data.sound = stored.sound === true;
-    data.current = levels.some(level => level.id === stored.current) ? stored.current : '';
+    data.current = findLevel(stored.current)?.id ?? '';
+    const gameIds = Object.keys(stored.sessions ?? {}).filter(id => id.startsWith('G1-')).slice(-12);
+    if (data.current.startsWith('G1-') && !gameIds.includes(data.current)) gameIds.push(data.current);
+    const available = [...levels, ...gameIds.flatMap(id => findLevel(id) ?? [])];
     let recovered = false;
-    for (const level of levels) {
+    for (const level of available) {
       const old = stored.sessions?.[level.id];
       if (!old || !Array.isArray(old.actions)) continue;
       const session = fresh();
@@ -64,7 +67,7 @@ export function load(): { data: Save; recovered: boolean } {
       if (session.steps.some(step => step.state.domain === 'complete')) data.completed.push(level.id);
     }
     if (Array.isArray(stored.completed)) {
-      for (const level of levels) if (stored.completed.includes(level.id) && !data.completed.includes(level.id)) {
+      for (const level of available) if (stored.completed.includes(level.id) && !data.completed.includes(level.id)) {
         data.completed.push(level.id);
       }
     }

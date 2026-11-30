@@ -36,6 +36,7 @@ function expression(f, e, notation) {
             return sup(f, mi(f, 'e'), rate + mi(f, 't'));
         }
         case 's': return mi(f, notation.variable);
+        case 't': return mi(f, 't');
         case 'Y': return func(f, 'Y', notation.variable);
         case 'y': return func(f, 'y', 't');
         case 'initial': return mi(f, 'y') + paren(f, mn(f, '0'));
@@ -53,7 +54,7 @@ function expression(f, e, notation) {
             return next + content;
         }).join('');
         case 'fraction': return frac(f, render(e.top), render(e.bottom));
-        case 'power': return sup(f, e.child.kind === 's' ? render(e.child) : paren(f, render(e.child)), mn(f, String(e.degree)));
+        case 'power': return sup(f, (e.child.kind === 's' || e.child.kind === 't') ? render(e.child) : paren(f, render(e.child)), mn(f, String(e.degree)));
         case 'L':
         case 'I': {
             const symbol = mi(f, f === 'html' ? 'ℒ' : '\\mathcal L');
@@ -101,6 +102,10 @@ export function explain(operation, n, operand = '') {
         divide: `On divise les deux membres par ${operand}, sur un demi-plan commun où ce facteur est défini et non nul.`,
         move: `On soustrait le terme ${operand} aux deux membres, puis on réduit son membre d’origine.`,
         simplify: 'On réduit l’expression sélectionnée en conservant sa valeur.',
+        swap: 'On échange le membre gauche et le membre droit de l’égalité.',
+        common: 'On ramène les termes sélectionnés au même dénominateur, sans réduire le numérateur.',
+        'factor-poles': 'On factorise le polynôme en faisant apparaître ses facteurs linéaires.',
+        'cancel-factor': 'On simplifie un facteur commun au numérateur et au dénominateur, sur le demi-plan où il ne s’annule pas.',
         expand: 'On distribue le facteur sur chaque terme de la somme.',
         factor: 'On met l’inconnue transformée en facteur commun dans les termes sélectionnés.',
         split: 'On décompose la fraction en éléments simples. La mise au même dénominateur redonne la fraction initiale.',
@@ -113,5 +118,6 @@ export function explain(operation, n, operand = '') {
 }
 export function workshopHTML(e, factors, n) {
     const part = (coefficient, denominator) => frac('html', mi('html', coefficient), expression('html', denominator, n));
-    return mathWrap(expression('html', e, n) + mo('html', '=') + part('A', factors[0]) + mo('html', '+') + part('B', factors[1]));
+    return mathWrap(expression('html', e, n) + mo('html', '=') +
+        factors.map((factor, i) => part(String.fromCharCode(65 + i), factor)).join(mo('html', '+')));
 }

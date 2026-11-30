@@ -1,6 +1,9 @@
-import { q, eq, zero, one, neg, plus, times, readQ, rf, rEq, rAdd, rDiv, rMul, rNeg, pEval, pMul, pEq, isZero, str } from './exact.js';
-import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, initial, L, I, frac, E, isC, affine, affineEq, affineExpr, independent, rfExpr, poleFactor, timeTerms, } from './expression.js';
-import { problem, rate } from './content.js';
+import { q, eq, zero, one, neg, plus, times, readQ, rf, rEq, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
+import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, initial, L, I, frac, pow, poleFactor, isC, affine, affineEq, affineExpr, independent, rfExpr, } from './expression.js';
+import { problem } from './content.js';
+import { timeTerms, collectTime, expressionForTime, derivativeOf } from './time.js';
+import { alone, commonDenominator, factorPoles, cancelFactor, inverseModel, fractionForWorkshop } from './fractions.js';
+export { fractionForWorkshop, inverseModel } from './fractions.js';
 import { parseOperand } from './operand.js';
 export const initialState = (level) => ({ equation: problem(level), domain: 'time', exclusions: [] });
 export const labels = {
@@ -11,22 +14,9 @@ export const labels = {
     identify: 'Identifier l’original', reorder: 'Réordonner', move: 'Transposer le terme',
     add: 'Ajouter aux deux membres', subtract: 'Soustraire aux deux membres',
     multiply: 'Multiplier les deux membres', divide: 'Diviser les deux membres',
-    validate: 'Vérifier la solution',
+    validate: 'Vérifier la solution', swap: 'Échanger les membres',
+    common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Annuler un facteur commun',
 };
-export function poles(value, level) {
-    const candidates = [zero, rate(level)];
-    const roots = candidates.filter((root, index) => candidates.findIndex(r => eq(r, root)) === index && !pEval(value.d, root).n);
-    const productOfFactors = roots.reduce((p, root) => pMul(p, [neg(root), one]), [one]);
-    if (!pEq(productOfFactors, value.d))
-        throw Error('Cette fraction ne rentre pas dans le gabarit à pôles simples. Réduis ou rétablis une forme adaptée.');
-    return roots;
-}
-function alone(e) {
-    const value = affine(e);
-    if (!independent(value))
-        throw Error('Cette expression doit être indépendante de l’inconnue.');
-    return value.b;
-}
 function proportional(left, right) {
     if (!affineEq(left, right))
         throw Error('Cette réécriture modifierait la valeur de l’expression.');
@@ -53,6 +43,8 @@ function evaluate(e) {
     const child = e.child;
     switch (child.kind) {
         case 'q': return child.value.n ? frac(child, S) : C(0);
+        case 't': return frac(C(1), pow(S, 2));
+        case 'exp': return frac(C(1), poleFactor(child.value));
         case 'y': return Y;
         case 'derivative': return sum(product(S, Y), negative(initial));
         default: throw Error('Utilise d’abord la linéarité ou extrais le coefficient constant.');
@@ -95,8 +87,11 @@ function expand(e) {
 function factor(e, selection) {
     if (e.kind !== 'sum')
         throw Error('Sélectionne une somme ou plusieurs termes contenant l’inconnue.');
-    const entries = e.terms.map((term, index) => ({ index, value: affine(term) }));
-    const chosen = entries.filter(({ value, index }) => selection.length ? selection.includes(index) : !independent(value));
+    const chosen = e.terms.flatMap((term, index) => {
+        if (selection.length ? !selection.includes(index) : !contains(term, 'Y'))
+            return [];
+        return [{ index, value: affine(term) }];
+    });
     if (chosen.length < 2 || chosen.some(({ value }) => independent(value) || !isZero(value.b.n))) {
         throw Error('Sélectionne au moins deux termes dont l’inconnue est un facteur commun.');
     }
@@ -105,14 +100,13 @@ function factor(e, selection) {
     return sum(...e.terms.flatMap((term, i) => i === chosen[0].index ? [product(coefficient, Y)] : indexes.has(i) ? [] : [term]));
 }
 function split(e, level, values) {
-    const value = alone(e);
-    const roots = poles(value, level);
-    if (roots.length !== 2 || value.n.length > 2)
-        throw Error('Réduis d’abord à une fraction à deux pôles simples, de numérateur de degré au plus un.');
-    if (values.length !== 2)
-        throw Error('Renseigne les deux coefficients du gabarit.');
-    const parts = roots.map((root, i) => frac(C(readQ(values[i])), poleFactor(root)));
-    const result = sum(...parts);
+    const { value, factors } = fractionForWorkshop(e, level);
+    if (values.length !== factors.length)
+        throw Error('Renseigne tous les coefficients du gabarit.');
+    const result = sum(...factors.map((denominator, i) => {
+        const coefficient = readQ(values[i]);
+        return coefficient.n ? frac(C(coefficient), denominator) : C(0);
+    }));
     if (!rEq(value, alone(result)))
         throw Error('Les coefficients ne redonnent pas la fraction initiale. Vérifie le numérateur après mise au même dénominateur.');
     return result;
@@ -122,14 +116,15 @@ function identify(e, values) {
         throw Error('Sélectionne un bloc de transformée inverse.');
     if (isC(e.child, 0))
         return C(0);
-    const value = alone(e.child);
-    if (e.child.kind !== 'fraction' || !isC(e.child.top, 1) || value.n.length !== 1 || !eq(value.n[0], one) || value.d.length !== 2) {
-        throw Error('Prépare une fraction de la forme 1/(s−a) : scinde les sommes et sors les coefficients.');
-    }
+    const { root, order } = inverseModel(e.child);
     const exponent = readQ(values[0] ?? '');
-    if (!eq(exponent, neg(value.d[0])))
-        throw Error('Le modèle eᵃᵗ correspond à 1/(s−a). Vérifie le signe de a.');
-    return exponent.n ? E(exponent) : C(1);
+    if (!eq(exponent, root))
+        throw Error('Le modèle eᵃᵗ correspond au facteur s−a. Vérifie le signe de a.');
+    const degree = order - 1;
+    if (degree && !eq(readQ(values[1] ?? ''), q(degree)))
+        throw Error('Un pôle d’ordre m donne un facteur t de degré m−1.');
+    const factorial = order === 3 ? 2 : 1;
+    return expressionForTime([{ rate: exponent, degree, coefficient: q(1, factorial) }]);
 }
 function globalOperand(action, state) {
     return 'source' in action ? at(state.equation, action.source) : parseOperand(action.input, action.variable);
@@ -181,7 +176,6 @@ function move(state, action) {
     const equation = state.equation;
     const path = action.paths[0];
     const side = sideOf(path);
-    const other = side === 'left' ? 'right' : 'left';
     const expr = at(equation, path);
     if (parentOf(path) !== side || equation[side].kind !== 'sum' || isC(expr, 0)) {
         throw Error('Une transposition porte sur un terme entier d’un membre de l’équation.');
@@ -192,25 +186,21 @@ function move(state, action) {
     return { action, state: { ...state, equation: result }, operand: expr, intermediate: mirrored.state.equation };
 }
 export function oracle(level, e) {
-    const basis = uniqueForOracle(timeTerms(e));
-    const initialValue = basis.reduce((acc, [, coefficient]) => plus(acc, coefficient), zero);
-    const residual = uniqueForOracle([
-        ...basis.map(([root, coefficient]) => [root, times(plus(times(q(level.a), root), q(level.b)), coefficient)]),
-        [zero, neg(q(level.forcing))],
+    const basis = timeTerms(e);
+    const derivative = derivativeOf(basis);
+    const initialValue = basis.filter(term => term.degree === 0)
+        .reduce((acc, term) => plus(acc, term.coefficient), zero);
+    const forcing = timeTerms(problem(level).right);
+    const residual = collectTime([
+        ...derivative.map(term => ({ ...term, coefficient: times(q(level.a), term.coefficient) })),
+        ...basis.map(term => ({ ...term, coefficient: times(q(level.b), term.coefficient) })),
+        ...forcing.map(term => ({ ...term, coefficient: neg(term.coefficient) })),
     ]);
     if (!eq(initialValue, q(level.initial)))
         throw Error('La solution proposée ne satisfait pas la condition initiale.');
     if (residual.length)
         throw Error('Après dérivation et substitution, le premier membre ne redonne pas le second membre.');
-    return { basis, initialValue };
-}
-function uniqueForOracle(items) {
-    const values = new Map();
-    for (const [root, coefficient] of items) {
-        const key = str(root);
-        values.set(key, [root, plus(values.get(key)?.[1] ?? zero, coefficient)]);
-    }
-    return [...values.values()].filter(([, coefficient]) => coefficient.n !== 0n);
+    return { basis, derivative, initialValue };
 }
 export function apply(level, state, action) {
     const { equation, domain } = state;
@@ -220,6 +210,11 @@ export function apply(level, state, action) {
         if (domain !== 'time')
             throw Error('La transformée directe a déjà été appliquée.');
         return { action, state: { ...state, domain: 'laplace', equation: { left: L(equation.left), right: L(equation.right) }, exclusions: [rf([zero, one])] } };
+    }
+    if (action.kind === 'swap') {
+        if (domain !== 'laplace')
+            throw Error('Échange les membres dans le domaine de Laplace.');
+        return { action, state: { ...state, equation: { left: equation.right, right: equation.left } } };
     }
     if (action.kind === 'inverse') {
         if (domain !== 'laplace' || equation.left.kind !== 'Y')
@@ -245,6 +240,10 @@ export function apply(level, state, action) {
     const { path, value, selection } = localTarget(state, action.paths);
     if (selection.length && action.kind !== 'factor')
         throw Error('Sélectionne un bloc unique pour cette opération.');
+    const insideInverse = path.split('.').slice(0, -1).some((_, i, parts) => at(equation, parts.slice(0, i + 1).join('.')).kind === 'I');
+    if (['common', 'cancel-factor', 'factor-poles', 'split'].includes(action.kind) && domain !== 'laplace' && !insideInverse) {
+        throw Error('Sélectionne une expression algébrique du domaine de Laplace.');
+    }
     let next;
     switch (action.kind) {
         case 'linearity':
@@ -263,9 +262,8 @@ export function apply(level, state, action) {
             break;
         }
         case 'simplify': {
-            const insideInverse = path.split('.').slice(0, -1).some((_, i, parts) => at(equation, parts.slice(0, i + 1).join('.')).kind === 'I');
             if (domain === 'inverse' && sideOf(path) === 'right' && !insideInverse && !contains(value, 'I')) {
-                next = sum(...timeTerms(value).map(([root, coefficient]) => root.n ? product(C(coefficient), E(root)) : C(coefficient)));
+                next = expressionForTime(timeTerms(value));
             }
             else
                 next = affineExpr(affine(value));
@@ -273,6 +271,15 @@ export function apply(level, state, action) {
         }
         case 'expand':
             next = expand(value);
+            break;
+        case 'common':
+            next = commonDenominator(value);
+            break;
+        case 'factor-poles':
+            next = factorPoles(value, level);
+            break;
+        case 'cancel-factor':
+            next = cancelFactor(value);
             break;
         case 'factor':
             next = factor(value, selection);
@@ -293,18 +300,11 @@ export function apply(level, state, action) {
     }
     if (same(value, next))
         throw Error('Cette écriture est déjà sous cette forme.');
-    if (action.kind === 'factor' || action.kind === 'split' || (domain === 'laplace' && !contains(value, 'L', 'initial'))) {
+    if (insideInverse || (domain === 'laplace' && !contains(value, 'L', 'initial'))) {
         proportional(affine(value), affine(next));
     }
     const updated = replace(equation, path, next);
     if (serialize(updated).length > 12000)
         throw Error('L’équation est trop longue. Réduis un membre avant de poursuivre.');
     return { action, state: { ...state, equation: updated } };
-}
-export function fractionForWorkshop(expression, level) {
-    const value = alone(expression);
-    const roots = poles(value, level);
-    if (roots.length !== 2 || value.n.length > 2)
-        throw Error('Choisis une fraction propre à deux pôles simples, après réduction.');
-    return { value, roots, factors: roots.map(poleFactor) };
 }

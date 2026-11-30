@@ -1,6 +1,8 @@
 # Laplace Breaker
 
-Jeu de résolution d’équations différentielles du premier ordre par transformée de Laplace, conçu pour les étudiants de BTS. Les cinq exercices de la version 0.1 couvrent les conditions initiales positives, nulles et négatives, les coefficients directeurs non unitaires, la décomposition en éléments simples et la simplification d’une solution constante.
+Jeu de résolution d’équations différentielles du premier ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.2 propose neuf exercices et un générateur reproductible. Les seconds membres couvrent les constantes, les rampes et les exponentielles, avec résonance et pôles répétés.
+
+[Jouer sur GitHub Pages](https://girianshiido.github.io/laplace-breaker/)
 
 Les blocs de l’équation se sélectionnent à la souris, au clavier ou au toucher. La barre d’opérations permet d’appliquer la même transformation aux deux membres. Le formulaire, les indices et l’historique sont accessibles pendant la résolution. La vérification finale contrôle séparément l’équation différentielle et la condition initiale, en calcul exact. La résolution rédigée peut être imprimée ou exportée en LaTeX.
 

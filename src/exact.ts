@@ -53,7 +53,7 @@ export function pMul(a: Poly, b: Poly): Poly {
 export const pEq = (a: Poly, b: Poly) => a.length === b.length && a.every((v, i) => eq(v, b[i]));
 export const pEval = (a: Poly, x: Q) => a.reduceRight((v, w) => plus(w, times(v, x)), zero);
 
-function pDivide(a: Poly, b: Poly): [Poly, Poly] {
+export function pDivide(a: Poly, b: Poly): [Poly, Poly] {
   if (isZero(b)) throw Error('Le polynôme diviseur est nul.');
   const quotient = Array<Q>(Math.max(1, a.length - b.length + 1)).fill(zero);
   let remainder = a;

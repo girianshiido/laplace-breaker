@@ -1,7 +1,8 @@
-import { q, eq, one, neg, zero, ps, rf, rz, ro, isZero, rAdd, rDiv, rMul, rEq } from './exact.js';
+import { q, eq, neg, ps, rf, rz, ro, isZero, rAdd, rDiv, rMul, rEq } from './exact.js';
 export const C = (value) => ({ kind: 'q', value: typeof value === 'number' ? q(value) : value });
 export const E = (value) => ({ kind: 'exp', value });
 export const S = { kind: 's' };
+export const T = { kind: 't' };
 export const Y = { kind: 'Y' };
 export const y = { kind: 'y' };
 export const initial = { kind: 'initial' };
@@ -137,21 +138,3 @@ export function affineExpr(value) {
     return sum(independent(value) ? C(0) : product(coefficient, Y), rfExpr(value.b));
 }
 export const poleFactor = (rate) => sum(S, C(neg(rate)));
-export function uniqueTerms(entries) {
-    const collected = new Map();
-    for (const [rate, value] of entries) {
-        const key = `${rate.n}/${rate.d}`;
-        const previous = collected.get(key)?.[1] ?? zero;
-        collected.set(key, [rate, q(previous.n * value.d + value.n * previous.d, previous.d * value.d)]);
-    }
-    return [...collected.values()].filter(([, value]) => value.n !== 0n);
-}
-export function timeTerms(e) {
-    switch (e.kind) {
-        case 'q': return [[zero, e.value]];
-        case 'exp': return [[e.value, one]];
-        case 'sum': return uniqueTerms(e.terms.flatMap(timeTerms));
-        case 'product': return e.terms.map(timeTerms).reduce((a, b) => uniqueTerms(a.flatMap(([r, c]) => b.map(([s, d]) => [q(r.n * s.d + s.n * r.d, r.d * s.d), q(c.n * d.n, c.d * d.d)]))));
-        default: throw Error('Identifie d’abord les originaux de tous les blocs.');
-    }
-}

@@ -1,23 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { apply, initialState, oracle, fractionForWorkshop } from '../docs/app/engine.js';
-import { levels } from '../docs/app/content.js';
-import { at, children, serialize, C, E, product, sum } from '../docs/app/expression.js';
+import { apply, initialState, oracle, fractionForWorkshop, inverseModel } from '../docs/app/engine.js';
+import { levels, findLevel, families, generatedLevel } from '../docs/app/content.js';
+import { at, children, serialize, C, E, I, T, product, sum, isC, affine, Y } from '../docs/app/expression.js';
 import { equationTeX } from '../docs/app/render.js';
-import { q, str } from '../docs/app/exact.js';
+import { q, str, readQ, plus, neg, zero, eq } from '../docs/app/exact.js';
 import { parseOperand } from '../docs/app/operand.js';
 import { remember, fresh, stateOf, persist, load } from '../docs/app/save.js';
 
 const expected = {
-  FO01: [[-1, 2]], FO02: [[0, 2], [-3, -2]], FO03: [[0, 2], [-2, -3]],
-  FO04: [[0, 2], [-2, -1]], FO12: [[0, 2]],
+  FO01: [[-1, 0, '2']], FO02: [[0, 0, '2'], [-3, 0, '-2']], FO03: [[0, 0, '2'], [-2, 0, '-3']],
+  FO04: [[0, 0, '2'], [-2, 0, '-1']], FO05: [[0, 1, '1'], [0, 0, '-1'], [-1, 0, '2']],
+  FO06: [[-2, 0, '1'], [-3, 0, '-1']], FO07: [[-2, 0, '1'], [-2, 1, '1']],
+  FO11: [], FO12: [[0, 0, '2']],
 };
+const fixedBasis = level => expected[level.id].map(([rate, degree, coefficient]) => ({ rate: q(rate), degree, coefficient: readQ(coefficient) }));
+const byTerm = terms => terms.map(({ rate, degree, coefficient }) => `${str(rate)}:${degree}:${str(coefficient)}`).sort();
 const operations = (kind, path, values) => ({ kind, paths: [path], values });
 const global = (kind, input) => ({ kind, input, variable: 's' });
 function nodes(e, path) {
   return [[path, e], ...children(e).flatMap((node, i) => nodes(node, path + '.' + i))];
 }
-function route(level, variant) {
+function route(level, variant, target = fixedBasis(level)) {
   let state = initialState(level);
   function run(action) {
     state = apply(level, state, action).state;
@@ -47,8 +51,8 @@ function route(level, variant) {
     run(global('add', '1'));
     run(operations('simplify', 'left'));
   } else {
-    const constants = {FO01:'left.1',FO02:'left.1',FO03:'left.1',FO04:'left.1',FO12:'left.1'};
-    run(operations('move', constants[level.id]));
+    const constant = state.equation.left.terms?.findIndex(term => !affine(term).a.n.some(c => c.n)) ?? -1;
+    if (constant >= 0) run(operations('move', 'left.' + constant));
   }
   if (variant !== 'factor-first' && (state.equation.left.kind === 'sum')) run(operations('factor', 'left'));
   const coefficient = state.equation.left.terms[0];
@@ -56,20 +60,37 @@ function route(level, variant) {
   run({ kind: 'divide', source: 'left.0' });
   run(operations('simplify', 'left'));
   try { run(operations('simplify', 'right')); } catch (e) { assert.match(e.message, /déjà/); }
-  if (level.forcing && level.id !== 'FO12') {
-    const workshop = fractionForWorkshop(state.equation.right, level);
-    const values = workshop.roots.map(root => String(expected[level.id].find(([a]) => str(root) === String(a))[1]));
-    assert.throws(() => apply(level, state, operations('split', 'right', values.map(value => String(Number(value) + 1)))), /ne redonnent pas/);
-    run(operations('split', 'right', values));
+  let needsSplit = false;
+  const right = state.equation.right;
+  if (!isC(right, 0)) {
+    assert.equal(right.kind, 'fraction');
+    needsSplit = right.top.kind !== 'q';
+    try { inverseModel({ ...right, top: C(1) }); } catch { needsSplit = true; }
   }
-  run({ kind: 'inverse' });
+  if (variant === 'inverse-first') run({ kind: 'inverse' });
+  if (needsSplit) {
+    const path = variant === 'inverse-first' ? 'right.0' : 'right';
+    const workshop = fractionForWorkshop(at(state.equation, path), level);
+    const values = workshop.slots.map(({ root, order }) => {
+      const term = target.find(term => eq(root, term.rate) && order === term.degree + 1);
+      return str(term?.coefficient ?? zero);
+    });
+    const wrong = values.map(value => str(plus(readQ(value), q(1))));
+    assert.throws(() => apply(level, state, operations('split', path, wrong)), /ne redonnent pas/);
+    run(operations('split', path, values));
+  }
+  if (variant !== 'inverse-first') run({ kind: 'inverse' });
   while ((block = find(e => e.kind === 'I'))) {
     const [path, { child }] = block;
     if (child.kind === 'sum') run(operations('linearity', path));
-    else if (child.kind === 'fraction' && child.top.value.n !== 1n) run(operations('scalar', path));
+    else if (child.kind === 'fraction' && !isC(child.top, 1)) run(operations('scalar', path));
     else {
-      const rate = child.bottom.kind === 's' ? 0 : -Number(child.bottom.terms[1].value.n);
-      run(operations('identify', path, [String(rate)]));
+      if (isC(child, 0)) run(operations('identify', path));
+      else {
+        const { root, order } = inverseModel(child);
+        if (order > 1) assert.throws(() => apply(level, state, operations('identify', path, [str(root), '0'])), /degré/);
+        run(operations('identify', path, [str(root), String(order - 1)]));
+      }
     }
   }
   run({ kind: 'validate' });
@@ -80,7 +101,7 @@ for (const level of levels) {
   test(level.id + ' · résolution complète et oracle indépendant', () => {
     const state = route(level, 'normal');
     assert.equal(state.domain, 'complete');
-    assert.deepEqual(oracle(level, state.equation.right).basis.map(pair => pair.map(value => Number(value.n))), expected[level.id]);
+    assert.deepEqual(byTerm(oracle(level, state.equation.right).basis), byTerm(fixedBasis(level)));
   });
 }
 const reference = levels.find(level => level.id === 'FO04');
@@ -152,4 +173,74 @@ test('Reprise d’une bifurcation, annulation et rétablissement', () => {
   assert.equal(recovered.actions.length, 2);
   assert.equal(recovered.actions[1].kind, 'linearity');
   assert.equal(result.data.notation.variable, 'p');
+});
+
+test('FO05 · décomposer directement à l’intérieur de la transformée inverse', () => {
+  const level = findLevel('FO05');
+  assert.deepEqual(byTerm(oracle(level, route(level, 'inverse-first').equation.right).basis), byTerm(fixedBasis(level)));
+});
+test('Mise au même dénominateur, factorisation et simplification', () => {
+  const level = findLevel('FO12');
+  let state = { domain: 'laplace', equation: { left: Y, right: parseOperand('2+4/s', 's') }, exclusions: [] };
+  state = apply(level, state, operations('common', 'right')).state;
+  assert.equal(state.equation.right.top.kind, 'sum');
+  state = { ...state, equation: { left: Y, right: parseOperand('(2*(s+2))/(s^2+2s)', 's') } };
+  state = apply(level, state, operations('factor-poles', 'right')).state;
+  assert.equal(state.equation.right.bottom.kind, 'product');
+  state = apply(level, state, operations('cancel-factor', 'right')).state;
+  assert.deepEqual(state.equation.right, parseOperand('2/s', 's'));
+  assert.throws(() => apply(level, state, operations('cancel-factor', 'right')), /Aucun facteur/);
+});
+test('Factorisation de l’inconnue avant substitution et échange des deux membres', () => {
+  let state = initialState(reference);
+  for (const action of [{kind:'direct'}, operations('linearity','left'), operations('evaluate','left.0'), operations('scalar','left.2'), operations('evaluate','left.2.1')]) {
+    state = apply(reference, state, action).state;
+  }
+  state = apply(reference, state, { kind: 'factor', paths: ['left.0', 'left.2'] }).state;
+  assert.equal(at(state.equation, 'left.1.1').kind, 'initial');
+  const next = apply(reference, state, { kind: 'swap' }).state;
+  assert.deepEqual(next.equation.left, state.equation.right);
+  assert.deepEqual(next.equation.right, state.equation.left);
+});
+function analyticBasis(level) {
+  const { a, b, forcing, initial } = level;
+  const r = q(-b, a);
+  const term = (rate, degree, coefficient) => ({ rate, degree, coefficient });
+  let basis;
+  if (typeof forcing === 'number') {
+    const particular = q(forcing, b);
+    basis = [term(zero, 0, particular), term(r, 0, plus(q(initial), neg(particular)))];
+  } else if (forcing.kind === 'ramp') {
+    const slope = q(forcing.scale, b);
+    const intercept = q(-a * forcing.scale, b * b);
+    basis = [term(zero, 1, slope), term(zero, 0, intercept), term(r, 0, plus(q(initial), neg(intercept)))];
+  } else {
+    const exponent = q(forcing.rate);
+    if (eq(exponent, r)) basis = [term(r, 0, q(initial)), term(r, 1, q(forcing.scale, a))];
+    else {
+      const amplitude = q(forcing.scale, a * forcing.rate + b);
+      basis = [term(exponent, 0, amplitude), term(r, 0, plus(q(initial), neg(amplitude)))];
+    }
+  }
+  return basis.filter(x => x.coefficient.n);
+}
+test('100 exercices générés reproductibles et réellement résolubles, avec coefficients rationnels', () => {
+  for (const family of Object.keys(families)) {
+    for (let i = 0; i < 20; i++) {
+      const level = generatedLevel(family, Math.imul(i, 2654435761) >>> 0);
+      assert.deepEqual(findLevel(level.id), level);
+      const basis = analyticBasis(level);
+      const state = route(level, 'normal', basis);
+      assert.deepEqual(byTerm(oracle(level, state.equation.right).basis), byTerm(basis), level.id);
+    }
+  }
+});
+test('Rejet d’un signe de résonance erroné et vérification de la dérivée du produit', () => {
+  const level = findLevel('FO07');
+  assert.throws(() => oracle(level, sum(E(q(-2)), product(C(-1), T, E(q(-2))))), /premier membre/);
+  const valid = sum(E(q(-2)), product(T, E(q(-2))));
+  assert.deepEqual(byTerm(oracle(level, valid).derivative), ['-2:0:-1', '-2:1:-2']);
+  const state = { domain: 'inverse', equation: { left: { kind: 'y' }, right: I(parseOperand('1/(s+2)^2', 's')) }, exclusions: [] };
+  assert.throws(() => apply(level, state, operations('identify', 'right', ['2','1'])), /signe/);
+  assert.throws(() => apply(level, state, operations('identify', 'right', ['-2','1/2'])), /degré/);
 });

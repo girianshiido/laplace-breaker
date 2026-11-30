@@ -1,4 +1,4 @@
-import { number, times } from './exact.js';
+import { number } from './exact.js';
 import { rate } from './content.js';
 export function drawPlot(canvas, level, basis, causal) {
     const box = canvas.getBoundingClientRect();
@@ -11,7 +11,7 @@ export function drawPlot(canvas, level, basis, causal) {
     ctx.scale(scale, scale);
     const xStart = causal ? -.65 : 0;
     const xEnd = level ? 4 / Math.abs(number(rate(level))) : 5;
-    const f = (t) => level ? basis.reduce((v, [r, c]) => v + number(c) * Math.exp(number(r) * t), 0)
+    const f = (t) => level ? basis.reduce((v, term) => v + number(term.coefficient) * t ** term.degree * Math.exp(number(term.rate) * t), 0)
         : 1 - .75 * Math.exp(-1.35 * t);
     const samples = Array.from({ length: 160 }, (_, i) => f(xEnd * i / 159));
     const lo = Math.min(0, ...samples);
@@ -56,4 +56,3 @@ export function drawPlot(canvas, level, basis, causal) {
         ctx.fillText(causal ? 'y_c' : 'y', xs(0) + 5, 15);
     }
 }
-export const derivativeBasis = (basis) => basis.map(([r, c]) => [r, times(r, c)]).filter(([, c]) => c.n);
