@@ -1,6 +1,7 @@
-import { type Q, number, times } from './exact.js';
+import { number } from './exact.js';
+import type { TimeTerm } from './time.js';
 import { type Level, rate } from './content.js';
-export function drawPlot(canvas: HTMLCanvasElement, level: Level | undefined, basis: Array<[Q, Q]>, causal: boolean) {
+export function drawPlot(canvas: HTMLCanvasElement, level: Level | undefined, basis: TimeTerm[], causal: boolean) {
   const box = canvas.getBoundingClientRect();
   const scale = Math.min(2, devicePixelRatio);
   canvas.width = Math.max(1, Math.round(box.width * scale));
@@ -10,7 +11,7 @@ export function drawPlot(canvas: HTMLCanvasElement, level: Level | undefined, ba
   ctx.scale(scale, scale);
   const xStart = causal ? -.65 : 0;
   const xEnd = level ? 4 / Math.abs(number(rate(level))) : 5;
-  const f = (t: number) => level ? basis.reduce((v, [r, c]) => v + number(c) * Math.exp(number(r) * t), 0)
+  const f = (t: number) => level ? basis.reduce((v, term) => v + number(term.coefficient) * t ** term.degree * Math.exp(number(term.rate) * t), 0)
     : 1 - .75 * Math.exp(-1.35 * t);
   const samples = Array.from({ length: 160 }, (_, i) => f(xEnd * i / 159));
   const lo = Math.min(0, ...samples);
@@ -48,4 +49,3 @@ export function drawPlot(canvas: HTMLCanvasElement, level: Level | undefined, ba
     ctx.fillText(causal ? 'y_c' : 'y', xs(0) + 5, 15);
   }
 }
-export const derivativeBasis = (basis: Array<[Q, Q]>) => basis.map(([r, c]): [Q, Q] => [r, times(r, c)]).filter(([, c]) => c.n);

@@ -1,8 +1,8 @@
-import { type Q, type Poly, type RF, q, eq, one, neg, zero, ps, rf, rz, ro, isZero, rAdd, rDiv, rMul, rEq } from './exact.js';
+import { type Q, type Poly, type RF, q, eq, one, neg, ps, rf, rz, ro, isZero, rAdd, rDiv, rMul, rEq } from './exact.js';
 
 export type Expr =
   | { kind: 'q' | 'exp'; value: Q }
-  | { kind: 's' | 'Y' | 'y' | 'derivative' | 'initial' }
+  | { kind: 's' | 't' | 'Y' | 'y' | 'derivative' | 'initial' }
   | { kind: 'sum' | 'product'; terms: Expr[] }
   | { kind: 'fraction'; top: Expr; bottom: Expr }
   | { kind: 'power'; child: Expr; degree: number }
@@ -12,6 +12,7 @@ export type Equation = Readonly<{ left: Expr; right: Expr }>;
 export const C = (value: Q | number): Expr => ({ kind: 'q', value: typeof value === 'number' ? q(value) : value });
 export const E = (value: Q): Expr => ({ kind: 'exp', value });
 export const S: Expr = { kind: 's' };
+export const T: Expr = { kind: 't' };
 export const Y: Expr = { kind: 'Y' };
 export const y: Expr = { kind: 'y' };
 export const initial: Expr = { kind: 'initial' };
@@ -131,24 +132,3 @@ export function affineExpr(value: Affine): Expr {
   return sum(independent(value) ? C(0) : product(coefficient, Y), rfExpr(value.b));
 }
 export const poleFactor = (rate: Q) => sum(S, C(neg(rate)));
-
-export function uniqueTerms(entries: Array<[Q, Q]>): Array<[Q, Q]> {
-  const collected = new Map<string, [Q, Q]>();
-  for (const [rate, value] of entries) {
-    const key = `${rate.n}/${rate.d}`;
-    const previous = collected.get(key)?.[1] ?? zero;
-    collected.set(key, [rate, q(previous.n * value.d + value.n * previous.d, previous.d * value.d)]);
-  }
-  return [...collected.values()].filter(([, value]) => value.n !== 0n);
-}
-
-export function timeTerms(e: Expr): Array<[Q, Q]> {
-  switch (e.kind) {
-    case 'q': return [[zero, e.value]];
-    case 'exp': return [[e.value, one]];
-    case 'sum': return uniqueTerms(e.terms.flatMap(timeTerms));
-    case 'product': return e.terms.map(timeTerms).reduce((a, b) =>
-      uniqueTerms(a.flatMap(([r, c]) => b.map(([s, d]): [Q, Q] => [q(r.n * s.d + s.n * r.d, r.d * s.d), q(c.n * d.n, c.d * d.d)]))));
-    default: throw Error('Identifie d’abord les originaux de tous les blocs.');
-  }
-}
