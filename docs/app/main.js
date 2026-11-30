@@ -1,10 +1,11 @@
 import { q } from './exact.js';
-import { C, S, Y, y, E, L, derivative, initial, affine, independent, at, parentOf, sideOf, children, contains, frac, isC, poleFactor, product, splitSign, sum, terms, } from './expression.js';
-import { levels, problem } from './content.js';
-import { labels, apply, oracle, fractionForWorkshop } from './engine.js';
+import { C, S, T, Y, y, E, L, derivative, initial, pow, affine, independent, at, parentOf, sideOf, children, contains, frac, isC, poleFactor, product, splitSign, sum, terms, } from './expression.js';
+import { levels, problem, families, generatedLevel, findLevel } from './content.js';
+import { labels, apply, oracle, fractionForWorkshop, inverseModel } from './engine.js';
 import { load, remember, stateOf, fresh, persist } from './save.js';
 import { math, tex, escape, equationHTML, equationTeX, yLabel, ILabel, initialHTML, explain, functionLabel, workshopHTML } from './render.js';
-import { drawPlot, derivativeBasis } from './plot.js';
+import { drawPlot } from './plot.js';
+import { expressionForTime } from './time.js';
 import { initPwa } from './pwa.js';
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -12,7 +13,7 @@ const body = document.querySelector('#dialog-body');
 const status = document.querySelector('#notice');
 const loaded = load();
 const save = loaded.data;
-let level = levels.find(item => item.id === save.current);
+let level = findLevel(save.current);
 let selected = [];
 let inspected;
 let multi = false;
@@ -30,7 +31,7 @@ let audio;
 const session = () => save.sessions[level.id] ??= fresh();
 const current = () => stateOf(level, session());
 const notation = () => save.notation;
-const localOps = ['linearity', 'scalar', 'evaluate', 'substitute', 'simplify', 'expand', 'factor', 'split', 'identify', 'reorder', 'move'];
+const localOps = ['linearity', 'scalar', 'evaluate', 'substitute', 'simplify', 'expand', 'factor', 'split', 'identify', 'reorder', 'move', 'common', 'factor-poles', 'cancel-factor'];
 const short = { factor: 'Factoriser par Y', split: 'Éléments simples', identify: 'Identifier l’original', evaluate: 'Calculer', substitute: 'Remplacer y(0)', move: 'Transposer', linearity: 'Scinder la somme', scalar: 'Sortir le coefficient' };
 const globals = [['add', '+'], ['subtract', '−'], ['multiply', '×'], ['divide', '÷']];
 function actionButton(action, text, options = {}) {
@@ -86,8 +87,14 @@ function resetUi() {
 function visit(next) {
     level = next;
     save.current = next?.id ?? '';
-    if (next)
+    if (next) {
         session();
+        const generated = Object.keys(save.sessions).filter(id => id.startsWith('G1-') && id !== next.id);
+        for (const id of generated.slice(0, Math.max(0, generated.length - (next.id.startsWith('G1-') ? 11 : 12)))) {
+            delete save.sessions[id];
+            save.completed = save.completed.filter(item => item !== id);
+        }
+    }
     resetUi();
     problemOpen = true;
     paletteOpen = false;
@@ -98,15 +105,17 @@ function visit(next) {
     app.querySelector('h1')?.focus({ preventScroll: true });
 }
 function hero() {
-    const previous = levels.find(item => save.sessions[item.id]?.cursor && !save.completed.includes(item.id));
+    const previousID = Object.keys(save.sessions).reverse().find(id => save.sessions[id].cursor &&
+        save.sessions[id].steps[save.sessions[id].cursor - 1]?.state.domain !== 'complete');
+    const previous = findLevel(previousID);
     const target = previous ?? levels.find(item => !save.completed.includes(item.id)) ?? levels[0];
     const n = notation();
     return `<section class="hero">
     <div><h1>Laplace Breaker</h1><p>Transforme une équation différentielle, isole l’inconnue et retrouve la solution en manipulant les expressions.</p>
-    <div class="hero-actions">${actionButton('level', previous ? 'Reprendre ' + target.id : 'Commencer ' + target.id, { value: target.id, className: 'primary' })}${actionButton('formula', 'Formulaire', { className: 'quiet' })}</div></div>
+    <div class="hero-actions">${actionButton('level', previous ? 'Reprendre ' + (target.id.startsWith('G1-') ? 'l’exercice généré' : target.id) : 'Commencer ' + target.id, { value: target.id, className: 'primary' })}${actionButton('formula', 'Formulaire', { className: 'quiet' })}${actionButton('generate', 'Exercice aléatoire')}</div></div>
     <div class="hero-art" aria-hidden="true"><div class="math-strip">${math(L(E(q(-2))), n)}<span>=</span>${math(frac(C(1), poleFactor(q(-2))), n)}</div><canvas id="signal"></canvas></div>
     </section>
-    <section aria-labelledby="campaign"><div class="heading-row"><h2 id="campaign">Premier ordre</h2><span class="muted small">${save.completed.length} / ${levels.length} résolus</span></div>
+    <section aria-labelledby="campaign"><div class="heading-row"><h2 id="campaign">Premier ordre</h2><span class="muted small">${levels.filter(item => save.completed.includes(item.id)).length} / ${levels.length} résolus</span></div>
     <div class="levels">${levels.map(item => actionButton('level', `<span class="card-top"><span>${item.id}</span><span class="card-state small">${save.completed.includes(item.id) ? '✓ Résolu' : save.sessions[item.id]?.cursor ? 'En cours' : ''}</span></span><span class="card-title">${item.title}</span><span>${equationHTML(problem(item), n, 'time')}</span>`, { value: item.id, className: 'level-card' })).join('')}</div></section>`;
 }
 function token(e, path, positive, causal = false) {
@@ -160,8 +169,14 @@ function choices(state) {
                 list.push('factor', 'reorder');
             if (x.kind === 'product' && x.terms.some(e => e.kind === 'sum') || x.kind === 'fraction' && x.top.kind === 'sum')
                 list.push('expand');
-            if (state.domain === 'laplace' && x.kind === 'fraction')
-                list.push('split');
+            const algebraic = state.domain === 'laplace' || !contains(x, 't', 'exp') && path.split('.').slice(0, -1)
+                .some((_, i, parts) => at(state.equation, parts.slice(0, i + 1).join('.')).kind === 'I');
+            if (algebraic && x.kind === 'sum' && contains(x, 'fraction'))
+                list.push('common');
+            if (algebraic && x.kind === 'fraction')
+                list.push('split', 'factor-poles', 'cancel-factor');
+            else if (algebraic && contains(x, 'power') && !contains(x, 'Y'))
+                list.push('factor-poles');
         }
         else if (x.kind === 'product' && x.terms.some(term => term.kind === 'sum'))
             list.push('expand');
@@ -221,17 +236,18 @@ function toolbar(state) {
             : actionButton('validate', 'Vérifier', { className: 'primary', title: labels.validate });
     return `<aside class="tools" aria-label="Outils de manipulation">
     <div class="global-section"><div class="tool-heading"><h2>Deux membres</h2></div><div class="global-tools">${globals.map(([op, symbol]) => actionButton('global', symbol, { value: op, title: labels[op], disabled: domain !== 'laplace' })).join('')}</div></div>
-    ${primary}${context(state)}</aside>`;
+    ${primary}${domain === 'laplace' ? actionButton('swap', 'Échanger les membres', { className: 'quiet' }) : ''}${context(state)}</aside>`;
 }
 function result(state) {
     const n = notation();
-    const next = levels[levels.indexOf(level) + 1];
+    const index = levels.findIndex(item => item.id === level.id);
+    const next = index >= 0 ? levels[index + 1] : undefined;
     return `<section class="result-card" aria-labelledby="result-title"><div><h2 id="result-title">Solution vérifiée</h2>
     <div class="equation-readout">${equationHTML(state.equation, n, state.domain)}</div>
     <p class="muted">${n.causal ? 'Prolongement causal de la solution sur t ≥ 0.' : 'Solution du problème de Cauchy sur t ≥ 0.'}</p>
     <p class="small">${session().hints} indice${session().hints === 1 ? '' : 's'} · ${session().errors} erreur${session().errors === 1 ? '' : 's'}</p>
     <div class="dialog-actions">${actionButton('writing', 'Voir la résolution', { className: 'primary' })}
-    ${actionButton('verification', 'Vérification')}${next ? actionButton('level', 'Exercice suivant', { value: next.id }) : actionButton('home', 'Premier ordre')}</div>
+    ${actionButton('verification', 'Vérification')}${next ? actionButton('level', 'Exercice suivant', { value: next.id }) : index < 0 ? actionButton('generate', 'Nouvel exercice') : actionButton('home', 'Premier ordre')}</div>
     </div><figure><canvas id="solution-chart" role="img" aria-label="Courbe de la solution"></canvas><figcaption>${initialHTML(n, level.initial)} · Courbe de la solution</figcaption></figure></section>`;
 }
 function game() {
@@ -366,32 +382,35 @@ function useRule(rule) {
     try {
         if (rule === 'split' && paths.length === 1) {
             const workshop = fractionForWorkshop(node, level);
-            open(labels.split, `<p>Saisis les coefficients exacts de la décomposition.</p>
+            const fields = workshop.factors.map((_, index) => {
+                const name = String.fromCharCode(65 + index);
+                return `<label class="field">${name} <input class="math-field" name="${name.toLowerCase()}" maxlength="40" autocomplete="off" placeholder="Entier ou fraction" required></label>`;
+            });
+            open(labels.split, `<p>Saisis les coefficients exacts de la décomposition. Un terme absent a pour coefficient 0.</p>
         <div class="equation-readout">${workshopHTML(node, workshop.factors, n)}</div>
-        <form id="workshop"><label class="field">A <input class="math-field" name="a" maxlength="40" autocomplete="off" placeholder="Entier ou fraction" required></label>
-        <label class="field">B <input class="math-field" name="b" maxlength="40" autocomplete="off" placeholder="Entier ou fraction" required></label>
-        ${keys(['−', '/'])}<details><summary>Méthode d’identification</summary><p>Mets le membre droit au même dénominateur, puis compare les numérateurs. Tu peux aussi évaluer cette identité polynomiale en annulant successivement chaque facteur.</p></details>
+        <form id="workshop">${fields.join('')}
+        ${keys(['−', '/'])}<details><summary>Méthode d’identification</summary><p>Mets le membre droit au même dénominateur, puis compare les numérateurs. Si un facteur est répété, compare aussi les coefficients des puissances restantes.</p></details>
         <p class="dialog-error" role="alert"></p><button class="primary" type="submit">Appliquer les coefficients</button></form>`);
             bindMathKeys();
             body.querySelector('form').onsubmit = event => {
                 event.preventDefault();
                 const data = new FormData(event.currentTarget);
-                perform({ kind: rule, paths, values: [String(data.get('a')), String(data.get('b'))] }, true);
+                perform({ kind: rule, paths, values: [...data.values()].map(String) }, true);
             };
             return;
         }
         if (rule === 'identify' && paths.length === 1 && node.kind === 'I' && !isC(node.child, 0)) {
-            if (node.child.kind !== 'fraction' || !isC(node.child.top, 1)) {
-                throw Error(`Prépare un bloc de la forme 1/(${n.variable}−a). Scinde la somme et sors les coefficients.`);
-            }
-            open(labels.identify, `<div class="equation-readout">${math(node, n)}</div><p>Détermine l’exposant a dans eᵃᵗ${n.causal ? 'U(t)' : ''}. Pour l’original constant, saisis 0.</p>
+            const repeated = inverseModel(node.child).order > 1;
+            const model = repeated ? 'Détermine l’exposant a et le degré k de la puissance tᵏ dans l’original.' : `Détermine l’exposant a dans eᵃᵗ${n.causal ? 'U(t)' : ''}. Pour l’original constant, saisis 0.`;
+            open(labels.identify, `<div class="equation-readout">${math(node, n)}</div><p>${model}</p>
         <form><label class="field">a <input class="math-field" name="value" maxlength="40" autocomplete="off" required></label>
+        ${repeated ? '<label class="field">k <input name="degree" inputmode="numeric" maxlength="2" autocomplete="off" required></label>' : ''}
         ${keys(['−', '/'])}<p class="dialog-error" role="alert"></p><button class="primary">Identifier</button></form>`);
             bindMathKeys();
             body.querySelector('form').onsubmit = event => {
                 event.preventDefault();
                 const data = new FormData(event.currentTarget);
-                perform({ kind: rule, paths, values: [String(data.get('value'))] }, true);
+                perform({ kind: rule, paths, values: [...data.values()].map(String) }, true);
             };
             return;
         }
@@ -431,10 +450,12 @@ function formula() {
     const rules = [
         ['Constante', equationHTML({ left: L(C(1)), right: frac(C(1), S) }, n, 'laplace'), `Plus généralement, la transformée d’une constante c vaut c/${v}.`],
         ['Exponentielle', equationHTML({ left: L(E(q(-2))), right: frac(C(1), poleFactor(q(-2))) }, n, 'laplace'), `Pour eᵃᵗ, le dénominateur est ${v} − a. La formule inverse se lit de droite à gauche.`],
+        ['Rampe', equationHTML({ left: L(T), right: frac(C(1), pow(S, 2)) }, n, 'laplace'), 'Le pôle en zéro est double.'],
+        ['Pôle répété', equationHTML({ left: L(product(T, E(q(-2)))), right: frac(C(1), pow(poleFactor(q(-2)), 2)) }, n, 'laplace'), `En général, 1/(${v} − a)ᵐ a pour original tᵐ⁻¹eᵃᵗ/(m−1)! sur t ≥ 0.`],
         ['Inconnue', equationHTML({ left: L(y), right: Y }, n, 'laplace'), 'Cette égalité définit le symbole de l’inconnue transformée.'],
         ['Dérivée', equationHTML({ left: L(derivative), right: sum(product(S, Y), product(C(-1), initial)) }, n, 'laplace'), 'La valeur initiale est prise à droite. On transforme la dérivée de y sur le demi-axe positif.'],
         ['Linéarité', '', 'Sépare les termes d’une somme et sors les coefficients constants. La règle vaut aussi pour la transformée inverse.'],
-        ['Éléments simples', '', 'Pour deux pôles distincts, décompose la fraction en deux fractions de dénominateurs linéaires. Identifie les numérateurs après mise au même dénominateur.'],
+        ['Éléments simples', '', 'Pour chaque pôle d’ordre m, prévois une fraction pour chacune des puissances du facteur, de 1 à m. Identifie les numérateurs après mise au même dénominateur.'],
     ];
     open('Formulaire', `<p>Sur le demi-axe positif, la transformée unilatérale est ${integralMarkup(n)}. Pour une fonction continue par morceaux et d’ordre exponentiel, elle existe lorsque Re(${v}) est assez grand.</p>
     ${n.causal ? '<p class="muted">U(t) indique le prolongement par zéro. En particulier, y′(t)U(t) désigne le prolongement de la dérivée classique.</p>' : ''}
@@ -472,14 +493,18 @@ function showHistory(writing = false) {
     const stepText = (step) => {
         if (step.action.kind === 'substitute')
             return `On remplace y(0) par ${level.initial} dans l’expression choisie.`;
+        if (step.action.kind === 'split' && 'values' in step.action && step.action.values) {
+            const entries = step.action.values.map((value, i) => `${String.fromCharCode(65 + i)} = ${value.trim()}`);
+            return 'On identifie les coefficients de la décomposition. ' + entries.join(', ') + '.';
+        }
         return explain(step.action.kind, n, step.operand ? plain(step.operand, n) : '');
     };
     const problemText = `On résout l’équation sur t ≥ 0 avec y(0) = ${level.initial}.`;
     open(title, `<p>${problemText}</p><div class="equation-readout">${equationHTML(problem(level), n, 'time')}</div>
     ${snapshot.length ? `<ol class="history">${snapshot.map(step => `<li>
       <p>${escape(stepText(step))}</p>
-      ${step.intermediate ? `<div class="equation-readout">${equationHTML(step.intermediate, n, step.state.domain)}</div>` : ''}
-      <div class="equation-readout">${equationHTML(step.state.equation, n, step.state.domain)}</div>
+      ${step.intermediate ? `<details${writing ? '' : ' open'}><summary>Avant réduction</summary><div class="equation-readout">${equationHTML(step.intermediate, n, step.state.domain)}</div></details>` : ''}
+      ${step.action.kind === 'validate' ? '' : `<div class="equation-readout">${equationHTML(step.state.equation, n, step.state.domain)}</div>`}
       </li>`).join('')}</ol>` : '<p class="muted">Les transformations effectuées apparaîtront ici.</p>'}
     ${snapshot.length ? '<div class="dialog-actions"><button type="button" id="copy-tex">Copier en LaTeX</button><button type="button" id="get-tex">Télécharger le fragment LaTeX</button><button type="button" id="print">Imprimer</button></div>' : ''}`);
     const fragment = () => {
@@ -488,7 +513,7 @@ function showHistory(writing = false) {
         const introduction = `On résout sur $t\\geq0$ avec $y(0)=${level.initial}$.`;
         return [introduction, equation(problem(level), 'time'), ...snapshot.flatMap(step => [
                 sentence(stepText(step)), ...(step.intermediate ? [equation(step.intermediate, step.state.domain)] : []),
-                equation(step.state.equation, step.state.domain),
+                ...(step.action.kind === 'validate' ? [] : [equation(step.state.equation, step.state.domain)]),
             ])].join('\n\n') + '\n';
     };
     const copy = body.querySelector('#copy-tex');
@@ -519,11 +544,41 @@ function showHistory(writing = false) {
 function verification() {
     const n = notation();
     const root = oracle(level, current().equation.right);
-    const derivativeExpression = sum(...derivativeBasis(root.basis).map(([a, c]) => product(C(c), E(a))));
-    open('Vérification', `<p>Sur t ≥ 0, la dérivée de la solution est</p>
+    const derivativeExpression = expressionForTime(root.derivative);
+    const tested = {
+        left: sum(product(C(level.a), derivativeExpression), product(C(level.b), current().equation.right)),
+        right: problem(level).right,
+    };
+    open('Vérification', `<p>Sur t ≥ 0, on dérive la solution puis on la substitue dans l’équation différentielle.</p>
     <div class="equation-readout">${equationHTML({ left: derivative, right: derivativeExpression }, n, 'time')}</div>
-    <p>En substituant la solution et sa dérivée dans le premier membre, les coefficients de chaque exponentielle non constante s’annulent. Il reste ${level.forcing}.</p>
-    <p>À droite de zéro, la somme des coefficients donne ${initialHTML(n, level.initial)}.</p>`);
+    <div class="equation-readout">${equationHTML(tested, n, 'time')}</div>
+    <p>La valeur en zéro est ${initialHTML(n, level.initial)}. Chaque terme contenant une puissance positive de t s’annule en zéro.</p>`);
+}
+function generate() {
+    open('Exercice aléatoire', `<form><label class="field">Type de second membre
+    <select name="family">${Object.entries(families).map(([id, title]) => `<option value="${id}">${title}</option>`).join('')}</select>
+    </label><button class="primary" type="submit">Générer</button></form>`);
+    body.querySelector('form').onsubmit = event => {
+        event.preventDefault();
+        const family = new FormData(event.currentTarget).get('family');
+        const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+        dialog.close();
+        visit(generatedLevel(family, seed));
+    };
+}
+function readyToInvert(e) {
+    const [, term] = splitSign(e);
+    if (isC(term, 0))
+        return true;
+    if (term.kind !== 'fraction' || term.top.kind !== 'q')
+        return false;
+    try {
+        inverseModel(frac(C(1), term.bottom));
+        return true;
+    }
+    catch {
+        return false;
+    }
 }
 function hint() {
     const state = current();
@@ -566,23 +621,21 @@ function hint() {
             detail = 'Ouvre les sous-expressions du bloc contenant y(0), puis sélectionne y(0) et Remplacer y(0).';
         }
         else if (equation.left.kind === 'Y') {
-            try {
-                fractionForWorkshop(equation.right, level);
-                text = 'Les deux pôles simples suggèrent une décomposition en deux fractions.';
-                detail = 'Réduis le membre droit, puis ouvre l’atelier Éléments simples et saisis les deux coefficients.';
-                path = 'right';
-            }
-            catch {
-                text = 'Prépare les formes usuelles avant de revenir dans le domaine temporel.';
-                detail = 'Réduis si nécessaire, puis applique la transformée inverse.';
-            }
-            if (equation.right.kind === 'sum' && equation.right.terms.every(e => {
-                const [, t] = splitSign(e);
-                return t.kind === 'fraction' && t.bottom.kind !== 'product' && t.bottom.kind !== 'fraction';
-            })) {
+            if (terms(equation.right).every(readyToInvert)) {
                 text = 'Applique la transformée inverse aux deux membres.';
-                detail = '';
-                path = undefined;
+            }
+            else {
+                try {
+                    const { slots } = fractionForWorkshop(equation.right, level);
+                    const repeated = slots.some(slot => slot.order > 1);
+                    text = repeated ? 'Le dénominateur contient un pôle répété.' : 'Le dénominateur contient plusieurs pôles simples.';
+                    detail = `Réduis le membre droit, puis ouvre l’atelier Éléments simples et saisis les ${slots.length} coefficients.`;
+                    path = 'right';
+                }
+                catch {
+                    text = 'Prépare les formes usuelles avant de revenir dans le domaine temporel.';
+                    detail = 'Sélectionne le membre droit et réduis la fraction avant d’appliquer la transformée inverse.';
+                }
             }
         }
         else {
@@ -603,6 +656,10 @@ function hint() {
                 path = `left.${constant}`;
                 text = 'Regroupe les termes indépendants de Y dans le membre droit.';
                 detail = 'Sélectionne le terme à déplacer et utilise Transposer, ou ajoute son opposé aux deux membres.';
+            }
+            else if (independent(A) && !independent(B)) {
+                text = 'L’inconnue a été regroupée dans le membre droit.';
+                detail = 'Utilise Échanger les membres pour poursuivre l’isolement.';
             }
             else if (!independent(B)) {
                 path = 'right';
@@ -641,13 +698,13 @@ function hint() {
                 text = 'Ramène le numérateur à 1 en sortant le coefficient.';
                 detail = 'Choisis Sortir le coefficient sur le bloc de transformée inverse.';
             }
-            else if (isC(expr, 0) || expr.kind === 'fraction' && affine(expr).b.d.length === 2) {
-                text = 'Compare la fraction à 1/(s−a) pour retrouver l’original.';
+            else if (readyToInvert(expr)) {
+                text = 'Compare la fraction à 1/(s−a)ᵐ pour retrouver l’original.';
                 detail = 'Sélectionne la transformée inverse, puis Identifier l’original.';
             }
             else {
                 text = 'L’original n’est pas encore sous une forme usuelle.';
-                detail = 'Réduis la fraction dans la transformée. Si deux pôles subsistent, annule l’inversion pour décomposer la fraction.';
+                detail = 'Réduis la fraction dans la transformée. Si plusieurs pôles subsistent, applique Éléments simples à la fraction dans la transformée.';
             }
         }
     }
@@ -678,7 +735,10 @@ app.addEventListener('click', event => {
             visit(undefined);
             break;
         case 'level':
-            visit(levels.find(item => item.id === value));
+            visit(findLevel(value));
+            break;
+        case 'generate':
+            generate();
             break;
         case 'formula':
             formula();
@@ -705,6 +765,7 @@ app.addEventListener('click', event => {
         case 'direct':
         case 'inverse':
         case 'validate':
+        case 'swap':
             perform({ kind: action });
             break;
         case 'undo':
@@ -738,7 +799,7 @@ initPwa({
     save: store, status: notice,
     installHelp: () => open('Installer Laplace Breaker', '<p>Dans Safari, ouvre le menu Partager, puis choisis « Sur l’écran d’accueil » et valide avec « Ajouter ». Ouvre ensuite Laplace Breaker depuis son icône.</p>'),
 });
-const fromHash = () => levels.find(item => '#' + item.id === location.hash);
+const fromHash = () => findLevel(location.hash.slice(1));
 window.addEventListener('hashchange', () => visit(fromHash()));
 if (fromHash())
     visit(fromHash());
