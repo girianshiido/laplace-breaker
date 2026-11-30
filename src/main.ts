@@ -655,9 +655,38 @@ app.addEventListener('click', event => {
 });
 document.querySelector<HTMLButtonElement>('#home')!.onclick = () => visit(undefined);
 document.querySelector<HTMLButtonElement>('#settings')!.onclick = settings;
+function installHelp() {
+  const agent = navigator.userAgent;
+  const ios = /iPhone|iPad|iPod/.test(agent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  let instructions: string;
+  if (ios) {
+    instructions = '<p>Dans Safari, touche <strong>Partager</strong>, puis <strong>Sur l’écran d’accueil</strong>. Si l’option apparaît, laisse <strong>Ouvrir comme app web</strong> activé, puis touche <strong>Ajouter</strong>.</p>';
+  } else if (/Android/.test(agent)) {
+    instructions = '<p>Dans Chrome, ouvre le menu <strong>⋮</strong>, puis <strong>Ajouter à l’écran d’accueil</strong> et <strong>Installer</strong>.</p>';
+  } else {
+    instructions = `${navigator.platform.includes('Mac') ? '<p>Dans Safari sur macOS Sonoma 14 ou ultérieur, choisis <strong>Fichier</strong>, puis <strong>Ajouter au Dock</strong>.</p>' : ''}
+      <p>Dans Chrome, ouvre le menu <strong>⋮</strong>, puis <strong>Caster, enregistrer et partager</strong> et <strong>Installer la page en tant qu’appli</strong>.</p>`;
+  }
+  open('Installer Laplace Breaker', `${instructions}
+    <p>Depuis un navigateur intégré, copie l’adresse et ouvre-la directement dans Safari ou Chrome.</p>
+    <label class="field">Adresse du jeu <input type="url" id="install-address" readonly value="${escape(new URL('./', location.href).href)}"></label>
+    <button id="copy-install-address" class="primary" type="button">Copier l’adresse</button>`);
+  const address = body.querySelector<HTMLInputElement>('#install-address')!;
+  const button = body.querySelector<HTMLButtonElement>('#copy-install-address')!;
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(address.value);
+      button.textContent = 'Adresse copiée';
+    } catch {
+      address.focus();
+      address.select();
+    }
+  };
+}
+
 initPwa({
   save: store, status: notice,
-  installHelp: () => open('Installer Laplace Breaker', '<p>Dans Safari, ouvre le menu Partager, puis choisis « Sur l’écran d’accueil » et valide avec « Ajouter ». Ouvre ensuite Laplace Breaker depuis son icône.</p>'),
+  installHelp,
 });
 const fromHash = () => findLevel(location.hash.slice(1));
 window.addEventListener('hashchange', () => visit(fromHash()));

@@ -2,7 +2,6 @@ export function initPwa(events) {
     const install = document.querySelector('#install');
     const update = document.querySelector('#update');
     const standalone = matchMedia('(display-mode: standalone)');
-    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
     let prompt;
     let registration;
     let knownInstalled = false;
@@ -13,7 +12,7 @@ export function initPwa(events) {
     catch { /* Storage is optional. */ }
     function showInstall() {
         install.hidden = standalone.matches || navigator.standalone === true ||
-            (knownInstalled && !prompt) || !(prompt || ios);
+            (knownInstalled && !prompt);
     }
     function markInstalled() {
         prompt = undefined;
@@ -50,7 +49,7 @@ export function initPwa(events) {
                 markInstalled();
         }
         catch {
-            events.status('L’installation est momentanément indisponible.');
+            events.installHelp();
         }
         showInstall();
     });

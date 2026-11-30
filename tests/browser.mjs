@@ -107,6 +107,20 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded' });
   assert.equal(await page.locator('.game').getAttribute('data-domain'), 'laplace');
   assert.match(new URL(page.url()).hash, /^#G1-R-/);
+  await page.locator('#install').waitFor();
+  if (process.env.LAPLACE_BROWSER === 'webkit') {
+    await page.locator('#install').tap();
+    await page.getByRole('heading', { name: 'Installer Laplace Breaker' }).waitFor();
+    assert.equal(await page.locator('#install-address').inputValue(), url);
+    await page.getByRole('button', { name: 'Fermer' }).tap();
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+  await page.locator('#install').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('#update').isVisible(), true);
+  await page.addInitScript(() => Object.defineProperty(navigator, 'standalone', { value: true }));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(await page.locator('#install').isVisible(), false);
+  assert.equal(await page.locator('#update').isVisible(), true);
   assert.deepEqual(errors, []);
   console.log('FO04 et FO07 · parcours tactiles complets à 360 px, saisie contrôlée, génération et reprise hors ligne');
 } finally {
