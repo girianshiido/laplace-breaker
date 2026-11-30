@@ -7,7 +7,6 @@ export function initPwa(events: Events) {
   const install = document.querySelector<HTMLButtonElement>('#install')!;
   const update = document.querySelector<HTMLButtonElement>('#update')!;
   const standalone = matchMedia('(display-mode: standalone)');
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
   let prompt: InstallPrompt | undefined;
   let registration: ServiceWorkerRegistration | undefined;
   let knownInstalled = false;
@@ -15,7 +14,7 @@ export function initPwa(events: Events) {
   try { knownInstalled = localStorage.getItem('laplace-breaker-installed') === 'yes'; } catch { /* Storage is optional. */ }
   function showInstall() {
     install.hidden = standalone.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true ||
-      (knownInstalled && !prompt) || !(prompt || ios);
+      (knownInstalled && !prompt);
   }
   function markInstalled() {
     prompt = undefined;
@@ -44,7 +43,7 @@ export function initPwa(events: Events) {
     try {
       await current.prompt();
       if ((await current.userChoice).outcome === 'accepted') markInstalled();
-    } catch { events.status('L’installation est momentanément indisponible.'); }
+    } catch { events.installHelp(); }
     showInstall();
   });
   showInstall();
