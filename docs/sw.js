@@ -1,4 +1,4 @@
-const CACHE = "laplace-breaker-1ee9aa206ad083ce7fed";
+const CACHE = "laplace-breaker-37258c603d971783531b";
 const FILES = ["./app/content.js","./app/engine.js","./app/exact.js","./app/expression.js","./app/fractions.js","./app/main.js","./app/operand.js","./app/plot.js","./app/pwa.js","./app/render.js","./app/save.js","./app/time.js","./fonts/dm-sans-OFL.txt","./fonts/dm-sans-latin.woff2","./fonts/outfit-OFL.txt","./fonts/outfit-latin.woff2","./icons/icon-192.png","./icons/icon-512.png","./index.html","./manifest.webmanifest","./style.css","./release.json"];
 const ROOT = new URL('./', self.location);
 const entry = new URL('./index.html', ROOT);
