@@ -31,6 +31,7 @@ function expression(f, e, notation) {
     const render = (child) => expression(f, child, notation);
     switch (e.kind) {
         case 'q': return rational(f, e.value);
+        case 'parameter': return mi(f, 'abc'[e.index] ?? 'c');
         case 'exp': {
             const rate = e.value.n === e.value.d ? '' : e.value.n === -e.value.d ? mo(f, '−') : rational(f, e.value);
             return sup(f, mi(f, 'e'), rate + mi(f, 't'));
@@ -63,6 +64,62 @@ function expression(f, e, notation) {
         }
     }
 }
+export function playMath(e, n, path, options = {}) {
+    const f = 'html';
+    function grip(content, id, node) {
+        if (options.mark && !options.mark(id, node))
+            return content;
+        const pressed = options.selected?.includes(id) ?? false;
+        return `<mrow data-grip="${id}"${options.keyboard ? ` tabindex="0" role="button" aria-pressed="${pressed}"` : ''} class="math-grip${pressed ? ' grip-selected' : ''}">${content}</mrow>`;
+    }
+    function draw(node, id, unsigned = false, causal = false) {
+        const child = (value, i, abs = false, cs = false) => draw(value, `${id}.${i}`, abs, cs);
+        let output;
+        switch (node.kind) {
+            case 'q':
+                output = rational(f, unsigned && node.value.n < 0n ? neg(node.value) : node.value);
+                break;
+            case 'sum':
+                output = node.terms.map((term, i) => {
+                    const [negative] = splitSign(term);
+                    return (negative ? mo(f, '−') : i ? mo(f, '+') : '') + child(term, i, negative);
+                }).join('');
+                break;
+            case 'product':
+                output = node.terms.map((term, i) => {
+                    if (!i && isC(term, -1))
+                        return grip(unsigned ? '' : mo(f, '−'), `${id}.0`, term);
+                    const [negative] = splitSign(term);
+                    const dot = i && (term.kind === 'q' || negative) && !isC(node.terms[i - 1], -1) ? multiply(f) : '';
+                    let part = child(term, i, !i && unsigned);
+                    if (term.kind === 'sum' || i && negative)
+                        part = paren(f, part);
+                    return dot + part;
+                }).join('');
+                break;
+            case 'fraction':
+                output = frac(f, child(node.top, 0, unsigned), child(node.bottom, 1));
+                break;
+            case 'power': {
+                const base = child(node.child, 0);
+                output = sup(f, node.child.kind === 's' || node.child.kind === 't' ? base : paren(f, base), mn(f, String(node.degree)));
+                break;
+            }
+            case 'L':
+            case 'I': {
+                const symbol = `<mi data-operator-grip="${id}">ℒ</mi>`;
+                output = (node.kind === 'L' ? symbol : sup(f, symbol, mo(f, '−') + mn(f, '1'))) +
+                    paren(f, child(node.child, 0, false, node.kind === 'L' && n.causal));
+                break;
+            }
+            default: output = expression(f, node, n);
+        }
+        if (causal && !isC(node, 0))
+            output = (node.kind === 'sum' ? paren(f, output) : output) + step(f);
+        return grip(output, id, node);
+    }
+    return mathWrap(draw(e, path, options.unsigned, options.causal));
+}
 function temporal(f, e, notation) {
     if (!contains(e, 'I'))
         return original(f, e, notation);
@@ -92,6 +149,8 @@ export const initialHTML = (n, value) => equationHTML({ left: { kind: 'initial' 
 export function explain(operation, n, operand = '') {
     const text = {
         direct: n.causal ? 'On applique la transformée de Laplace aux deux membres. Chaque terme sur t ≥ 0 est prolongé par zéro. Y est la transformée de y(t)U(t).' : 'On applique la transformée de Laplace aux deux membres sur t ≥ 0 et on note Y la transformée de y.',
+        'split-term': 'Par linéarité, on sépare le terme saisi du reste de la somme.',
+        'expand-clean': 'On distribue le facteur et on calcule les produits numériques.',
         linearity: 'Par linéarité, la transformée d’une somme est la somme des transformées.',
         scalar: 'Par linéarité, on sort le coefficient constant de la transformée.',
         derive: 'On construit la transformée de la dérivée en soustrayant la donnée initiale.',
@@ -101,6 +160,7 @@ export function explain(operation, n, operand = '') {
         add: `On ajoute ${operand} à chacun des deux membres.`,
         subtract: `On soustrait ${operand} à chacun des deux membres.`,
         multiply: `On multiplie les deux membres par ${operand}, sur un demi-plan commun où ce facteur est défini et non nul.`,
+        'transfer-factor': `On divise les deux membres par ${operand} et on simplifie le facteur dans son membre d’origine.`,
         divide: `On divise les deux membres par ${operand}, sur un demi-plan commun où ce facteur est défini et non nul.`,
         move: `On soustrait le terme ${operand} aux deux membres, puis on réduit son membre d’origine.`,
         simplify: 'On réduit l’expression sélectionnée en conservant sa valeur.',
