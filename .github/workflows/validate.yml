@@ -1,0 +1,41 @@
+name: Validation
+
+on:
+  push:
+    branches:
+      - main
+      - 'validation/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - run: git diff --exit-code -- docs/
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Vérifier les parcours tactiles et le hors-ligne
+        env:
+          LAPLACE_BROWSER: ${{ matrix.browser }}
+        run: |
+          npm run serve &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for i in {1..15}; do
+            if curl -fsS http://127.0.0.1:5196/laplace-breaker/ >/dev/null; then break; fi
+            sleep 1
+          done
+          npm run test:browser
