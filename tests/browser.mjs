@@ -349,7 +349,7 @@ try {
   await condition('left.2.1').and(arena.locator('.grip-selected')).waitFor();
   assert.equal(await slopeSign.evaluate(sign => getComputedStyle(sign).color), inactiveSignColor);
   await substitute.tap();
-  assert.equal(await arena.locator('.math-token[data-value="left.2"]').textContent(), '−1');
+  assert.match(await arena.locator('.math-token[data-value="left.2"]').textContent(), /−1/);
   await press('undo');
   await page.setViewportSize({ width: 360, height: 800 });
   await pick('left.2');

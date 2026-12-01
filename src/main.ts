@@ -469,7 +469,7 @@ function initialConditionPath(equation: Equation, path: Path): Path | undefined 
   if (isInitialCondition(node)) return path;
   if (node.kind !== 'product') return;
   const index = node.terms.findIndex(isInitialCondition);
-  if (index >= 0 && node.terms.findLastIndex(isInitialCondition) === index) return `${path}.${index}`;
+  if (index >= 0 && !node.terms.slice(index + 1).some(isInitialCondition)) return `${path}.${index}`;
 }
 
 function scalarOwner(equation: Equation, path: Path): Path | undefined {
