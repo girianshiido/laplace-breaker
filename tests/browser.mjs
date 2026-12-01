@@ -217,8 +217,10 @@ try {
   await page.goto(url + '#SO03');
   await page.getByRole('heading', { name: 'Oscillations libres', exact: true }).waitFor();
   assert.match(await page.locator('#problem p').textContent(), /y′\(0\)=−2/);
-  await press('direct');
-  await local('linearity', 'left');
+  await action('direct').press('Enter');
+  assert.equal(await page.locator('.game').getAttribute('data-domain'), 'laplace',
+    await page.locator('.feedback').textContent());
+  await local('linearity', 'left', '.side-controls');
   await local('evaluate', 'right');
   await local('evaluate', 'left.0');
   await pick('left.1');
