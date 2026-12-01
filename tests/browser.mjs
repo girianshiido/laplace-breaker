@@ -388,14 +388,14 @@ try {
     persist(data);
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  const minus = page.locator('.arena [data-sum-grip="right.0.1"]');
-  assert.equal(await minus.textContent(), '−');
-  await minus.scrollIntoViewIfNeeded();
-  const minusBox = await minus.boundingBox();
+  const inverseMinus = page.locator('.arena [data-sum-grip="right.0.1"]');
+  assert.equal(await inverseMinus.textContent(), '−');
+  await inverseMinus.scrollIntoViewIfNeeded();
+  const minusBox = await inverseMinus.boundingBox();
   assert.ok(minusBox);
-  await gesture(minus, p => ({ x: p.x, y: p.y - 26 }), true, async () => {
+  await gesture(inverseMinus, p => ({ x: p.x, y: p.y - 26 }), true, async () => {
     assert.equal(await page.locator('.laplace-ghost').textContent(), '−');
-    assert.equal(await minus.isVisible(), false);
+    assert.equal(await inverseMinus.isVisible(), false);
   }, Math.ceil(minusBox.height / 2) + 4);
   assert.match(await page.locator('.feedback').textContent(), /scinde la transformée/);
   const inversePieces = page.locator('.arena .side').last();

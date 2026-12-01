@@ -61,5 +61,6 @@ jobs:
       - name: Conserver le build validé sur la branche de test
         run: |
           git add -- docs/
+          git diff --cached --quiet && exit 0
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build Laplace Breaker 0.10.1 for Pages'
           git push origin HEAD:refs/heads/validation/0.10.1
