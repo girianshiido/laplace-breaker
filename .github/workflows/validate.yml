@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -26,8 +26,9 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: git diff --exit-code -- docs/
-        if: github.ref_name != 'validation/0.7'
+        if: github.ref_name != 'validation/0.7-ubuntu24'
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+        timeout-minutes: 4
       - name: Vérifier les parcours tactiles et le hors-ligne
         env:
           LAPLACE_BROWSER: ${{ matrix.browser }}
@@ -43,10 +44,10 @@ jobs:
 
   build-assets:
     needs: test
-    if: github.ref_name == 'validation/0.7'
+    if: github.ref_name == 'validation/0.7-ubuntu24'
     permissions:
       contents: write
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,4 +61,4 @@ jobs:
           git add -- docs/
           if git diff --cached --quiet -- docs/; then exit 0; fi
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build Laplace Breaker 0.7.0 for Pages'
-          git push origin HEAD:refs/heads/validation/0.7
+          git push origin HEAD:refs/heads/validation/0.7-ubuntu24
