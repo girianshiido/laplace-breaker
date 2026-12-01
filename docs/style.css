@@ -278,7 +278,7 @@ dialog::backdrop{background:#070b16bd}
 .play-equation .addend{display:inline-flex;align-items:center;gap:.24rem;flex:none}
 .game[data-domain=laplace] .play-equation :is(.side,.addend){align-items:baseline}
 .play-equation .operator-sign{min-inline-size:.8em;line-height:1}
-.play-equation [data-term-sign]{touch-action:none;cursor:grab}
+.play-equation button[data-term-sign]{background:transparent;border:0;padding:0;min-height:0;touch-action:none;cursor:grab;translate:none}
 .play-equation [data-term-sign]:has(+ .math-token.selected){color:var(--mint)}
 .play-equation .equal{padding:0 .12rem}
 .play-equation .math-token{min-width:0;padding-inline:.16rem}
