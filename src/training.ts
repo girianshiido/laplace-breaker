@@ -37,6 +37,15 @@ const pairs: Pair[] = [
   { title: 'Une impulsion rectangulaire', time: sum(delay('delayT', q(1), C(1)), product(C(-1), delay('delayT', q(3), C(1)))),
     spectral: sum(delay('delayS', q(1), frac(C(1), S)), product(C(-1), delay('delayS', q(3), frac(C(1), S)))),
     advice: 'Soustrais le second échelon pour ramener le signal à zéro après la fin de l’impulsion.' },
+  { title: 'Deux pôles simples', time: sum(E(q(-1)), E(q(-2))),
+    spectral: frac(sum(product(C(2), S), C(3)), product(poleFactor(q(-1)), poleFactor(q(-2)))),
+    advice: 'Écris un terme par pôle, identifie leurs coefficients, puis utilise la linéarité.' },
+  { title: 'Un pôle simple et un pôle double', time: sum(C(q(1, 4)), product(C(q(-1, 4)), E(q(-2))), product(C(q(-1, 2)), T, E(q(-2)))),
+    spectral: frac(C(1), product(S, pow(poleFactor(q(-2)), 2))),
+    advice: 'Le pôle double donne un terme en 1/(s+2) et un autre en 1/(s+2)².' },
+  { title: 'Un pôle réel et un facteur quadratique', time: sum(E(q(-2)), trig('cos', q(1)), product(C(-1), trig('sin', q(1)))),
+    spectral: frac(sum(product(C(2), pow(S, 2)), S, C(-1)), product(poleFactor(q(-2)), sum(pow(S, 2), C(1)))),
+    advice: 'Utilise un numérateur du premier degré pour le facteur quadratique. Scinde-le ensuite pour reconnaître le sinus et le cosinus.' },
 ];
 
 const rows: [Expr, Expr][] = [

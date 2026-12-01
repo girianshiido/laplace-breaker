@@ -430,6 +430,24 @@ try {
   await answer.fill('1/s^2');
   await verifyBlock();
   await page.getByText('Calcul terminé.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Transformée inverse', exact: true }).tap();
+  await page.locator('[data-action="transform-index"][data-value="14"]').tap();
+  await page.getByRole('button', { name: 'Calculer par étapes', exact: true }).tap();
+  await page.getByRole('button', { name: 'Décomposer en éléments simples', exact: true }).tap();
+  await page.locator('dialog [data-work=alternative]').tap();
+  await page.locator('dialog [name=a]').fill('2');
+  await page.locator('dialog [name=b]').fill('1');
+  await submit();
+  assert.match(await page.locator('dialog [role=alert]').innerText(), /ne redonnent pas/);
+  await page.locator('dialog [name=a]').fill('1');
+  await submit();
+  await page.getByRole('button', { name: 'Scinder la somme', exact: true }).tap();
+  await answer.fill('exp(-t)');
+  await verifyBlock();
+  await answer.fill('exp(-2t)');
+  await verifyBlock();
+  await page.getByText('Calcul terminé.', { exact: false }).waitFor();
+
   await page.goto(url + '#AP01');
   await page.getByRole('heading', { name: 'Circuit RC sous rampe', exact: true }).waitFor();
   assert.match(await page.locator('#problem p').first().innerText(), /condensateur/);

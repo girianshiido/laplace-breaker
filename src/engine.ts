@@ -9,7 +9,7 @@ import {
 import { type Level, problem } from './content.js';
 import { timeTerms, collectTime, expressionForTime, derivativeOf, valueAtZero, hasJump } from './time.js';
 import { alone, commonDenominator, factorPoles, cancelFactor, inverseModel, fractionForWorkshop, completeSquare, trigInverse, centerNumerator } from './fractions.js';
-import { decompositionTerms } from './decomposition.js';
+import { decomposeFraction } from './decomposition.js';
 export { fractionForWorkshop, inverseModel } from './fractions.js';
 import { parseOperand } from './operand.js';
 
@@ -124,13 +124,6 @@ function factor(e: Expr, selection: number[]): Expr {
   const indexes = new Set(chosen.map(t => t.index));
   const coefficient = sum(...chosen.map(t => rfExpr(t.value.a)));
   return sum(...e.terms.flatMap((term, i) => i === chosen[0].index ? [product(coefficient, Y)] : indexes.has(i) ? [] : [term]));
-}
-function split(e: Expr, level: Level, values: readonly string[]): Expr {
-  const { value, slots, factors } = fractionForWorkshop(e, level);
-  if (values.length !== slots.length) throw Error('Renseigne tous les coefficients du gabarit.');
-  const result = sum(...decompositionTerms(slots, factors, values.map(value => C(readQ(value)))));
-  if (!rEq(value, alone(result))) throw Error('Les coefficients ne redonnent pas la fraction initiale. Vérifie le numérateur après mise au même dénominateur.');
-  return result;
 }
 function identify(e: Expr, values: readonly string[]): Expr {
   if (e.kind !== 'I') throw Error('Sélectionne un bloc de transformée inverse.');
@@ -376,7 +369,7 @@ export function apply(level: Level, state: State, action: Action): Step {
     case 'factor-poles': next = factorPoles(value, level); break;
     case 'cancel-factor': next = cancelFactor(value); break;
     case 'factor': next = factor(value, selection); break;
-    case 'split': next = split(value, level, action.values ?? []); break;
+    case 'split': next = decomposeFraction(value, action.values ?? [], level); break;
     case 'split-written': {
       fractionForWorkshop(value, level);
       next = writtenSplit(value, action.values?.[0] ?? '', action.variable ?? 's');

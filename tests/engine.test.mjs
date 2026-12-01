@@ -666,9 +666,11 @@ test('Transformées directes et inverses · chaque exercice accepte une réponse
   const { verifyTransform, trainingCount } = await import('../docs/app/training.js');
   const notation = { variable: 's', causal: false };
   const direct = ['3/s', '2/s^2', '1/(s+3)', '(3s-2)/s^2', '1/(s+2)^2',
-    '3/(s^2+9)', '2s/(s^2+4)', '(s+1)/(s^2+2s+5)', '2/s^3', '3/(2*(s+1))-1/(2*(s+3))', '(s+3)/(s^2+2s+5)', 'exp(-2s)/s', 'exp(-s)/s^2', '(exp(-s)-exp(-3s))/s'];
+    '3/(s^2+9)', '2s/(s^2+4)', '(s+1)/(s^2+2s+5)', '2/s^3', '3/(2*(s+1))-1/(2*(s+3))', '(s+3)/(s^2+2s+5)', 'exp(-2s)/s', 'exp(-s)/s^2', '(exp(-s)-exp(-3s))/s',
+    '(2s+3)/((s+1)*(s+2))', '1/(s*(s+2)^2)', '(2s^2+s-1)/((s+2)*(s^2+1))'];
   const inverse = ['3U(t)', '2t', 'e^{-3t}', '3-2t', 'exp(-2t)t', '-sin(-3t)', '4cos(2t)/2',
-    'exp(-t)cos(2t)', 't^2', '3/2exp(-t)-1/2exp(-3t)', 'exp(-t)*(cos(2t)+sin(2t))', 'U(t-2)', '(t-1)U(t-1)', 'U(t-1)-U(t-3)'];
+    'exp(-t)cos(2t)', 't^2', '3/2exp(-t)-1/2exp(-3t)', 'exp(-t)*(cos(2t)+sin(2t))', 'U(t-2)', '(t-1)U(t-1)', 'U(t-1)-U(t-3)',
+    'exp(-t)+exp(-2t)', '1/4-exp(-2t)/4-t*exp(-2t)/2', 'exp(-2t)+cos(t)-sin(t)'];
   assert.equal(direct.length, trainingCount);
   direct.forEach((answer, i) => verifyTransform('direct', i, answer.replaceAll('s', 'p'), { ...notation, variable: 'p' }));
   inverse.forEach((answer, i) => verifyTransform('inverse', i, answer, notation));
@@ -735,4 +737,32 @@ test('Translation dans l’atelier · valide le retard et le décalage de la fon
   work = rewriteTransformWorkshop(work, 'translate');
   work = checkTransformBlock(work, 't', n);
   assert.match(serialize(work.steps.at(-1).expression), /delayT/);
+});
+
+test('Transformée inverse · identifie les coefficients exacts et inverse les termes', async () => {
+  const { trainingQuestion } = await import('../docs/app/training.js');
+  const { applyWorkshopDecomposition, checkTransformBlock, startTransformWorkshop, transformWorkshopDone,
+    rewriteTransformWorkshop, workshopDecomposition } = await import('../docs/app/training-workshop.js');
+  const notation = { variable: 's', causal: false };
+  const inverse = index => startTransformWorkshop(trainingQuestion('inverse', index));
+
+  assert.equal(workshopDecomposition(inverse(4)), undefined);
+  assert.throws(() => applyWorkshopDecomposition(inverse(14), ['2', '1']), /ne redonnent pas/);
+  const cases = [
+    { index: 14, values: ['1', '1'], answers: ['exp(-t)', 'exp(-2t)'] },
+    { index: 15, values: ['1/4', '-1/4', '-1/2'], answers: ['1/4', 'exp(-2t)/4', 't*exp(-2t)/2'] },
+    { index: 16, values: ['1', '1', '-1'], answers: ['exp(-2t)', 'cos(t)', 'sin(t)'] },
+  ];
+  for (const { index, values, answers } of cases) {
+    const workshop = inverse(index);
+    assert.equal(workshopDecomposition(workshop)?.slots.length, values.length);
+    let work = rewriteTransformWorkshop(applyWorkshopDecomposition(workshop, values), 'linearity');
+    work = checkTransformBlock(work, answers[0], notation);
+    if (index === 16) {
+      work = rewriteTransformWorkshop(work, 'center');
+      work = rewriteTransformWorkshop(work, 'linearity');
+    }
+    for (const answer of answers.slice(1)) work = checkTransformBlock(work, answer, notation);
+    assert.equal(transformWorkshopDone(work), true);
+  }
 });

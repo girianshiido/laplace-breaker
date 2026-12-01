@@ -31,17 +31,26 @@ function quadratic(p: Poly) {
   return { rate, square, leading: p[2] };
 }
 
-function linearFactors(p: Poly, level: Level): { poles: Pole[]; remainder: Poly } {
-  const characteristicPoly = characteristic(level);
-  const model = quadratic(characteristicPoly);
+function rationalRoots(p: Poly): Q[] {
+  if (p.length === 2) return [over(neg(p[0]), p[1])];
+  const model = quadratic(p);
   const offset = model && squareRoot(neg(model.square));
-  const candidates = [forcingRate(level)];
-  if (model && offset) candidates.push(plus(model.rate, offset), plus(model.rate, neg(offset)));
-  if (!model) candidates.push(over(neg(characteristicPoly[0]), characteristicPoly[1]));
+  return model && offset ? [plus(model.rate, offset), plus(model.rate, neg(offset))] : [];
+}
+
+function writtenRoots(e: Expr): Q[] {
+  if (e.kind === 'product') return e.terms.flatMap(writtenRoots);
+  if (e.kind === 'power') return writtenRoots(e.child);
+  const value = alone(e);
+  return value.d.length === 1 ? rationalRoots(value.n) : [];
+}
+
+function linearFactors(p: Poly, candidates: Q[]): { poles: Pole[]; remainder: Poly } {
   let remainder = p;
   const poles: Pole[] = [];
   if (isZero(p)) return { poles, remainder };
   for (const root of candidates) {
+    if (poles.some(pole => eq(pole.root, root))) continue;
     const factor = [neg(root), one];
     let order = 0;
     while (remainder.length > 1) {
@@ -61,10 +70,12 @@ function linearFactors(p: Poly, level: Level): { poles: Pole[]; remainder: Poly 
 
 export interface Slot { denominator: Poly; order: number; numerator: 0 | 1 }
 
-export function fractionForWorkshop(expression: Expr, level: Level) {
+export function fractionForWorkshop(expression: Expr, level?: Level) {
   const value = alone(expression);
   if (value.n.length >= value.d.length || value.d.length < 3) throw Error('Choisis une fraction propre à décomposer, de dénominateur de degré au moins deux.');
-  const { poles, remainder } = linearFactors(value.d, level);
+  const candidates = level ? [forcingRate(level), ...rationalRoots(characteristic(level))]
+    : [zero, ...(expression.kind === 'fraction' ? writtenRoots(expression.bottom) : []), ...rationalRoots(value.d)];
+  const { poles, remainder } = linearFactors(value.d, candidates);
   const slots: Slot[] = poles.flatMap(({ root, order }) => Array.from({ length: order }, (_, i) => ({
     denominator: [neg(root), one], order: i + 1, numerator: 0 as const,
   })));
@@ -142,7 +153,7 @@ export function factorPoles(e: Expr, level: Level): Expr {
   if (e.kind === 'fraction') return frac(e.top, factorPoles(e.bottom, level));
   const value = alone(e);
   if (value.d.length !== 1 || value.n.length < 3) throw Error('Sélectionne un polynôme de degré au moins deux ou une fraction dont le dénominateur est un tel polynôme.');
-  const { poles, remainder } = linearFactors(value.n, level);
+  const { poles, remainder } = linearFactors(value.n, [forcingRate(level), ...rationalRoots(characteristic(level))]);
   if (!poles.length) throw Error('Aucun facteur linéaire connu n’a été trouvé pour ce polynôme.');
   return product(...poles.map(({ root, order }) => pow(poleFactor(root), order)), polyExpr(remainder));
 }
