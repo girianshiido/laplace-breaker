@@ -212,8 +212,8 @@ function choices(state: State): Local[] {
       }
     } else if (x.kind === 'product' && x.terms.some(term => term.kind === 'sum')) list.push('expand');
   }
+  if (scalarOwner(state.equation, path)) list.push('scalar');
   if (state.domain === 'laplace') {
-    if (scalarOwner(state.equation, path)) list.push('scalar');
     const parent = parentOf(path);
     if (parent === sideOf(path) && state.equation[parent].kind === 'sum') list.push('move');
     if (parent && at(state.equation, parent).kind === 'product') {
@@ -419,8 +419,13 @@ function scalarOwner(equation: Equation, path: Path): Path | undefined {
   const parent = parentOf(path);
   const transform = parent && parentOf(parent);
   if (!parent || !transform || !path.endsWith('.0')) return undefined;
-  if (at(equation, path).kind !== 'q' || at(equation, parent).kind !== 'product') return undefined;
-  return at(equation, transform).kind === 'L' ? transform : undefined;
+  const scalar = at(equation, path);
+  if (scalar.kind !== 'q') return undefined;
+  const inner = at(equation, parent);
+  const wrapper = at(equation, transform);
+  if ((wrapper.kind !== 'L' && wrapper.kind !== 'I') || wrapper.child !== inner) return undefined;
+  if (inner.kind === 'product') return transform;
+  return wrapper.kind === 'I' && inner.kind === 'fraction' && !isC(scalar, 1) ? transform : undefined;
 }
 
 function gesture(paths: Path[]): Grip<Action> {
@@ -438,7 +443,7 @@ function gesture(paths: Path[]): Grip<Action> {
     const node = at(eq, path);
     const parent = parentOf(path);
     const transform = parent && parentOf(parent);
-    const owner = state.domain === 'laplace' && scalarOwner(eq, path);
+    const owner = scalarOwner(eq, path);
     if (owner) {
       return { path, plan: { action: { kind: 'scalar', paths: [owner] }, kind: 'extract',
         block: owner, ...preview(path, 1), caption: 'Glisse le coefficient hors de la transformée.', open: math(node, n) } };
@@ -1001,7 +1006,7 @@ app.addEventListener('click', event => {
     case 'pick': {
       const part = (event.target as Element).closest('[data-operator-grip]')?.getAttribute('data-operator-grip') as Path | undefined;
       const grip = (event.target as Element).closest('[data-grip]')?.getAttribute('data-grip') as Path | undefined;
-      const owner = !armed && grip && current().domain === 'laplace' ? scalarOwner(current().equation, grip) : undefined;
+      const owner = !armed && grip ? scalarOwner(current().equation, grip) : undefined;
       if (owner) perform({ kind: 'scalar', paths: [owner] });
       else if (part && part !== value) pick(part);
       else if (grip && value && selected.includes(value as Path) && grip.startsWith(value + '.')) {

@@ -100,7 +100,15 @@ try {
   await submit();
   await press('inverse');
   await local('linearity', 'right');
-  await local('scalar', 'right.0');
+  const inverseCoefficient = page.locator('.arena [data-grip="right.0.0.0"]');
+  await gesture(inverseCoefficient, p => ({ x: p.x, y: p.y - 78 }), true, async () => {
+    assert.equal(await page.locator('.arena .equal').innerText(), '⋯');
+    assert.equal(await page.locator('.laplace-ghost').textContent(), '2');
+    assert.match(await page.locator('.drag-preview').textContent(), /ℒ−1\(1s\)/);
+    assert.equal(await inverseCoefficient.isVisible(), false);
+  });
+  assert.match(await page.locator('.feedback').textContent(), /on sort le coefficient/);
+  assert.equal(await page.locator('.arena .equal').innerText(), '=');
   await pick('right.0');
   await local('identify', 'right.0.1', '.children');
   await page.locator('dialog [name=value]').fill('0');

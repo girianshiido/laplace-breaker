@@ -509,3 +509,14 @@ test('FO08 · identification tactile des coefficients avec un dénominateur quad
   assert.deepEqual(rows.map(row => row.coefficients.map(str)), [['1','1','0'], ['0','1','1'], ['1','0','1']]);
   assert.deepEqual(rows.map(row => str(row.right)), ['0','0','1']);
 });
+
+test('Extraction d’un facteur dans ℒ(2t) et au numérateur de ℒ⁻¹(2/s)', async () => {
+  const { L, S, frac } = await import('../docs/app/expression.js');
+  const level = findLevel('FO02');
+  const direct = apply(level, { domain: 'laplace', equation: { left: L(product(C(2), T)), right: C(0) }, exclusions: [] },
+    operations('scalar', 'left')).state;
+  assert.equal(serialize(direct.equation.left), serialize(product(C(2), L(T))));
+  const inverse = apply(level, { domain: 'inverse', equation: { left: Y, right: I(frac(C(2), S)) }, exclusions: [] },
+    operations('scalar', 'right')).state;
+  assert.equal(serialize(inverse.equation.right), serialize(product(C(2), I(frac(C(1), S)))));
+});
