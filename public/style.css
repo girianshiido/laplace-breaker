@@ -236,3 +236,21 @@ dialog::backdrop{background:#070b16bd}
 .dragging .equal{color:var(--mint)}
 .equal{min-inline-size:1.75rem;text-align:center}
 .campaign-section + .campaign-section{margin-top:1.7rem}
+
+.stars{color:#ffd478;letter-spacing:.08em;white-space:nowrap;line-height:1.35}
+.stars span{opacity:.62}
+.boss-card{border-color:#a99769;background:linear-gradient(150deg,#2c2d3e,#1a2336)}
+.boss-card .card-top > :first-child{color:#ffd478}
+.side .operator-sign{display:inline-grid;place-items:center;min-inline-size:1em;flex:none}
+.math-token.fraction-term{min-inline-size:0;padding-inline:.35rem}
+.sum-grip{color:var(--mint);cursor:grab}
+.dragging .sum-grip{cursor:grabbing}
+[data-held-sign]{visibility:hidden}
+.level-card{min-width:0;overflow-wrap:anywhere}
+.level-card .card-top{flex-wrap:wrap}
+.level-card > :last-child{max-width:100%;overflow-x:auto}
+.hero-art{grid-template-columns:minmax(0,1fr)}
+@media(max-width:510px){
+  .hero{grid-template-columns:minmax(0,1fr)}
+  .level-card math{font-size:1rem}
+}

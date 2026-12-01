@@ -17,7 +17,7 @@ export const labels = {
     add: 'Ajouter aux deux membres', subtract: 'Soustraire aux deux membres',
     multiply: 'Multiplier les deux membres', divide: 'Diviser les deux membres',
     derive: 'Construire la formule de dérivation', 'split-written': 'Construire les éléments simples',
-    'transfer-factor': 'Diviser par ce facteur', 'split-term': 'Séparer ce terme', 'expand-clean': 'Développer et calculer',
+    'transfer-factor': 'Diviser par ce facteur', 'split-term': 'Séparer ce terme', 'split-at': 'Scinder au niveau du signe', 'expand-clean': 'Développer et calculer',
     validate: 'Vérifier la solution', swap: 'Échanger les membres',
     'complete-square': 'Compléter le carré', 'center-numerator': 'Scinder le numérateur autour du centre',
     common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Simplifier par un facteur commun',
@@ -264,6 +264,27 @@ function splitTerm(state, action) {
         throw Error('L’équation est trop longue.');
     return { action, state: { ...state, equation } };
 }
+function splitAt(state, action) {
+    const [cut] = action.paths;
+    const parent = cut && parentOf(cut);
+    const scope = parent && parentOf(parent);
+    const index = Number(cut?.split('.').at(-1));
+    if (action.paths.length !== 1 || !parent || !scope || !Number.isInteger(index) || index <= 0)
+        throw Error('Saisis un signe entre deux termes de la somme.');
+    const transform = at(state.equation, scope);
+    const inner = at(state.equation, parent);
+    if ((transform.kind !== 'L' && transform.kind !== 'I') || transform.child !== inner || inner.kind !== 'sum' || index >= inner.terms.length) {
+        throw Error('Saisis un signe à l’intérieur d’une transformée de somme.');
+    }
+    const wrap = transform.kind === 'L' ? L : I;
+    const tail = inner.terms.slice(index);
+    const [minus] = splitSign(tail[0]);
+    const right = wrap(sum(...(minus ? tail.map(negative) : tail)));
+    const equation = replace(state.equation, scope, sum(wrap(sum(...inner.terms.slice(0, index))), minus ? negative(right) : right));
+    if (serialize(equation).length > 12000)
+        throw Error('L’équation est trop longue.');
+    return { action, state: { ...state, equation } };
+}
 function numericProduct(e) {
     if (e.kind === 'sum')
         return sum(...e.terms.map(numericProduct));
@@ -328,6 +349,8 @@ export function apply(level, state, action) {
     }
     if (action.kind === 'move')
         return move(state, action);
+    if (action.kind === 'split-at')
+        return splitAt(state, action);
     if (action.kind === 'split-term')
         return splitTerm(state, action);
     if (action.kind === 'transfer-factor')

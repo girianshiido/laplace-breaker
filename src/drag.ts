@@ -1,22 +1,20 @@
 import type { Path } from './expression.js';
 
-export interface DragPlan<T> {
+export type DragPlan<T> = {
   action: T;
-  kind: 'extract' | 'cross';
   block: Path;
   caption: string;
-  preview: string;
-  side: 'left' | 'right';
   open: string;
   crossed?: string;
-}
+} & ({ kind: 'extract' | 'cross'; preview: string; side: 'left' | 'right' } | { kind: 'split' });
+
 export interface Grip<T> { path: Path; plan?: DragPlan<T> }
 const holdDelay = 340;
 let suppressClick = false;
 
 export function bindDrag<T>(
   root: HTMLElement,
-  resolve: (paths: Path[], board: HTMLElement) => Grip<T>,
+  resolve: (paths: Path[], board: HTMLElement, sign?: Path) => Grip<T>,
   select: (path: Path, board: HTMLElement) => void,
   commit: (action: T) => void,
   signal?: AbortSignal,
@@ -24,7 +22,7 @@ export function bindDrag<T>(
   interface Hand {
     id: number; x: number; y: number; grip: Grip<T>; board: HTMLElement;
     started: boolean; moved: boolean; timer: number;
-    preview?: HTMLElement; equal?: HTMLElement; bound?: DOMRect; middle?: number;
+    preview?: HTMLElement; sign?: Element; equal?: HTMLElement; bound?: DOMRect; middle?: number;
   }
   let hand: Hand | undefined;
   let ghost: HTMLElement | undefined;
@@ -33,6 +31,11 @@ export function bindDrag<T>(
     const plan = active.grip.plan;
     if (!plan) return false;
     const rect = active.board.getBoundingClientRect();
+    if (plan.kind === 'split') {
+      const bound = active.bound;
+      return !!bound && Math.abs(event.clientY - active.y) >= 22 &&
+        (event.clientY < bound.top - 4 || event.clientY > bound.bottom + 4);
+    }
     if (plan.kind === 'extract') {
       const bound = active.bound;
       return !!bound && (event.clientX < bound.left - 4 || event.clientX > bound.right + 4 ||
@@ -49,6 +52,7 @@ export function bindDrag<T>(
     hand.board.closest('.arena')?.querySelector('.drag-caption')?.replaceChildren();
     hand.preview?.parentElement?.classList.remove('drag-source');
     hand.preview?.remove();
+    hand.sign?.removeAttribute('data-held-sign');
     if (hand.equal) {
       hand.equal.textContent = '=';
       hand.equal.setAttribute('aria-label', 'égale');
@@ -73,14 +77,18 @@ export function bindDrag<T>(
       hand.equal.textContent = '⋯';
       hand.equal.setAttribute('aria-label', 'Égalité suspendue pendant le déplacement');
     }
-    const source = hand.board.querySelectorAll<HTMLElement>('.side')[plan.side === 'left' ? 0 : 1];
-    if (source) {
-      hand.preview = document.createElement('span');
-      hand.preview.className = 'drag-preview';
-      hand.preview.setAttribute('aria-hidden', 'true');
-      hand.preview.innerHTML = plan.preview;
-      source.classList.add('drag-source');
-      source.append(hand.preview);
+    if (plan.kind === 'split') {
+      hand.sign?.setAttribute('data-held-sign', '');
+    } else {
+      const source = hand.board.querySelectorAll<HTMLElement>('.side')[plan.side === 'left' ? 0 : 1];
+      if (source) {
+        hand.preview = document.createElement('span');
+        hand.preview.className = 'drag-preview';
+        hand.preview.setAttribute('aria-hidden', 'true');
+        hand.preview.innerHTML = plan.preview;
+        source.classList.add('drag-source');
+        source.append(hand.preview);
+      }
     }
     const caption = hand.board.closest('.arena')?.querySelector('.drag-caption');
     if (caption) caption.textContent = plan.caption;
@@ -107,7 +115,9 @@ export function bindDrag<T>(
     }
     const rootPath = sensor.dataset.value as Path;
     if (!paths.includes(rootPath)) paths.push(rootPath);
-    hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board), board,
+    const sign = target.closest('[data-sum-grip]');
+    const cut = sign?.getAttribute('data-sum-grip') as Path | undefined;
+    hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board, cut), board, sign: sign ?? undefined,
       started: false, moved: false, timer: window.setTimeout(start, holdDelay) };
   }, { signal });
   window.addEventListener('pointerdown', event => {

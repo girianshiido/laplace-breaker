@@ -7,12 +7,18 @@ import { defaultNotation, type Notation } from './render.js';
 export const key = 'laplace-breaker-v1';
 export interface Session { actions: Action[]; cursor: number; steps: Step[]; errors: number; hints: number }
 export interface Save {
-  mode: Mode; mastery: Mastery; notation: Notation; sound: boolean; current: string; sessions: Record<string, Session>; completed: string[];
+  mode: Mode; mastery: Mastery; notation: Notation; sound: boolean; current: string; sessions: Record<string, Session>; completed: string[]; stars: Partial<Record<string, number>>;
 }
 export const fresh = (): Session => ({ actions: [], cursor: 0, steps: [], errors: 0, hints: 0 });
 const defaults = (): Save => ({
-  mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [],
+  mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [], stars: {},
 });
+
+export function awardStars(save: Save, id: string, session: Session, mode: Mode) {
+  const score = mode !== 'guided' && !session.hints && session.errors <= 1 ? 3
+    : session.hints <= 2 && session.errors <= 3 ? 2 : 1;
+  save.stars[id] = Math.max(save.stars[id] ?? 0, score);
+}
 
 export function remember(level: Level, session: Session, action: Action) {
   if (session.cursor >= 350) throw Error('L’historique est plein. Annule quelques étapes ou recommence l’exercice.');
@@ -74,6 +80,10 @@ export function load(): { data: Save; recovered: boolean } {
       for (const level of available) if (stored.completed.includes(level.id) && !data.completed.includes(level.id)) {
         data.completed.push(level.id);
       }
+    }
+    for (const id of data.completed) {
+      const score = stored.stars?.[id];
+      data.stars[id] = Number.isInteger(score) && score >= 1 && score <= 3 ? score : 1;
     }
     return { data, recovered };
   } catch {

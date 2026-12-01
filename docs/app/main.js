@@ -9,9 +9,9 @@ import { labDefaults, labID, readLabID, resolveLab } from './lab.js';
 import { academy, laboratory, nav, progress, sectionOf } from './portal.js';
 import { q } from './exact.js';
 import { C, S, T, Y, y, negative, E, L, derivative, derivative2, pow, trig, isDerivative, affine, independent, at, replace, parentOf, sideOf, children, contains, frac, isC, poleFactor, product, splitSign, sum, terms, } from './expression.js';
-import { levels, problem, findLevel } from './content.js';
+import { campaignLevels, worlds, isBoss, problem, findLevel } from './content.js';
 import { labels, apply, oracle, fractionForWorkshop, inverseModel } from './engine.js';
-import { load, remember, stateOf, fresh, persist } from './save.js';
+import { load, remember, stateOf, fresh, persist, awardStars } from './save.js';
 import { math, tex, escape, playMath, equationHTML, equationTeX, yLabel, ILabel, initialHTML, explain, functionLabel } from './render.js';
 import { drawPlot } from './plot.js';
 import { expressionForTime } from './time.js';
@@ -108,6 +108,7 @@ function visit(next) {
         const recentGenerated = Object.keys(save.sessions).filter(id => generated(id) && id !== next.id);
         for (const id of recentGenerated.slice(0, Math.max(0, recentGenerated.length - (generated(next.id) ? 11 : 12)))) {
             delete save.sessions[id];
+            delete save.stars[id];
             save.completed = save.completed.filter(item => item !== id);
         }
     }
@@ -135,25 +136,33 @@ function hero() {
     const previousID = Object.keys(save.sessions).reverse().find(id => save.sessions[id].cursor &&
         save.sessions[id].steps[save.sessions[id].cursor - 1]?.state.domain !== 'complete');
     const previous = findLevel(previousID);
-    const target = previous ?? levels.find(item => !save.completed.includes(item.id)) ?? levels[0];
+    const target = previous ?? campaignLevels.find(item => !save.completed.includes(item.id)) ?? campaignLevels[0];
     const n = notation();
     return `<section class="hero">
     <div><h1>Laplace Breaker</h1><p>Transforme une équation différentielle, isole l’inconnue et retrouve la solution en manipulant les expressions.</p>
     <div class="hero-actions">${actionButton('level', previous ? 'Reprendre ' + (generated(target.id) ? 'l’exercice généré' : target.id) : 'Commencer ' + target.id, { value: target.id, className: 'primary' })}${actionButton('formula', 'Formulaire', { className: 'quiet' })}${actionButton('generate', 'Ouvrir le laboratoire')}</div></div>
     <div class="hero-art" aria-hidden="true"><div class="math-strip">${math(L(E(q(-2))), n)}<span>=</span>${math(frac(C(1), poleFactor(q(-2))), n)}</div><canvas id="signal"></canvas></div>
     </section>
-    ${campaign('first-order', 'Premier ordre', false)}
-    ${campaign('second-order', 'Second ordre', true)}`;
+    ${worlds.map(campaign).join('')}`;
 }
-function campaign(id, title, second) {
+function starsMarkup(score) {
+    return `<span class="stars" role="img" aria-label="${score} sur 3 étoiles">${'★'.repeat(score)}<span aria-hidden="true">${'☆'.repeat(3 - score)}</span></span>`;
+}
+function campaign(world) {
     const n = notation();
-    const group = levels.filter(item => Boolean(item.second) === second);
-    return `<section class="campaign-section" aria-labelledby="${id}"><div class="heading-row"><h2 id="${id}">${title}</h2><span class="muted small">${group.filter(item => save.completed.includes(item.id)).length} / ${group.length} résolus</span></div>
-    <div class="levels">${group.map(item => actionButton('level', `<span class="card-top"><span>${item.id}</span><span class="card-state small">${save.completed.includes(item.id) ? '✓ Résolu' : save.sessions[item.id]?.cursor ? 'En cours' : ''}</span></span><span class="card-title">${item.title}</span><span>${equationHTML(problem(item), n, 'time')}</span>`, { value: item.id, className: 'level-card' })).join('')}</div></section>`;
+    return `<section class="campaign-section" aria-labelledby="${world.id}">
+    <div class="heading-row"><h2 id="${world.id}">${world.title}</h2><span class="muted small">${world.exercises.filter(item => save.completed.includes(item.id)).length} / ${world.exercises.length} résolus</span></div>
+    <div class="levels">${world.exercises.map(item => {
+        const boss = isBoss(item);
+        const score = save.stars[item.id];
+        return actionButton('level', `<span class="card-top"><span>${boss ? 'Défi de synthèse' : item.id}</span>
+        ${score ? starsMarkup(score) : save.sessions[item.id]?.cursor ? '<span class="card-state small">En cours</span>' : ''}</span>
+        <span class="card-title">${item.title}</span><span>${equationHTML(problem(item), n, 'time')}</span>`, { value: item.id, className: boss ? 'level-card boss-card' : 'level-card' });
+    }).join('')}</div></section>`;
 }
-function token(e, path, unsigned = false, causal = false) {
+function token(e, path, unsigned = false, causal = false, fractionTerm = false) {
     const active = selected.includes(path);
-    return `<button type="button" class="math-token${active ? ' selected' : ''}${suggested === path ? ' hint-target' : ''}" data-action="pick" data-value="${path}" aria-pressed="${active}" aria-label="${escape(tex(e, notation()).replaceAll('\\left', '').replaceAll('\\right', ''))}">${playMath(e, notation(), path, { selected, unsigned, causal })}</button>`;
+    return `<button type="button" class="math-token${fractionTerm ? ' fraction-term' : ''}${active ? ' selected' : ''}${suggested === path ? ' hint-target' : ''}" data-action="pick" data-value="${path}" aria-pressed="${active}" aria-label="${escape(tex(e, notation()).replaceAll('\\left', '').replaceAll('\\right', ''))}">${playMath(e, notation(), path, { selected, unsigned, causal })}</button>`;
 }
 function side(eq, sideName, domain) {
     const expr = eq[sideName];
@@ -165,9 +174,11 @@ function side(eq, sideName, domain) {
     }
     return terms(expr).map((term, i) => {
         const [minus] = splitSign(term);
-        const sign = minus ? '−' : i ? '+' : '';
+        const fractionTerm = expr.kind === 'sum' && term.kind === 'fraction';
+        const separatedMinus = i > 0 && minus && fractionTerm;
+        const sign = separatedMinus ? '−' : i && !minus ? '+' : '';
         const path = expr.kind === 'sum' ? `${sideName}.${i}` : sideName;
-        return `${sign && !minus ? `<span class="operator-sign" aria-hidden="true">${sign}</span>` : ''}${token(term, path, false, domain === 'inverse' && !contains(term, 'I'))}`;
+        return `${sign ? `<span class="operator-sign" aria-hidden="true">${sign}</span>` : ''}${token(term, path, separatedMinus, domain === 'inverse' && !contains(term, 'I'), fractionTerm)}`;
     }).join('');
 }
 function choices(state) {
@@ -304,11 +315,12 @@ function toolbar(state) {
 }
 function result(state) {
     const n = notation();
-    const index = levels.findIndex(item => item.id === level.id);
+    const index = campaignLevels.findIndex(item => item.id === level.id);
     const lab = level.lab;
-    const next = index >= 0 ? levels[index + 1] : lab && (!lab.settings.count || lab.index + 1 < lab.settings.count)
+    const next = index >= 0 ? (campaignLevels.slice(index + 1).find(item => !save.completed.includes(item.id)) ?? campaignLevels[index + 1]) : lab && (!lab.settings.count || lab.index + 1 < lab.settings.count)
         ? findLevel(labID({ ...lab, index: lab.index + 1 })) : undefined;
     return `<section class="result-card" aria-labelledby="result-title"><div><h2 id="result-title">Solution vérifiée</h2>
+    ${starsMarkup(save.stars[level.id] ?? 1)}
     <div class="equation-readout">${equationHTML(state.equation, n, state.domain)}</div>
     <p class="muted">${n.causal ? 'Prolongement causal de la solution sur t ≥ 0.' : 'Solution du problème de Cauchy sur t ≥ 0.'}</p>
     <p class="small">${session().hints} indice${session().hints === 1 ? '' : 's'} · ${session().errors} erreur${session().errors === 1 ? '' : 's'}</p>
@@ -369,6 +381,7 @@ function practiced(kind, node) {
         case 'derive':
         case 'substitute': return 'derivative';
         case 'evaluate': return node?.kind === 'L' && isDerivative(node.child) ? 'derivative' : 'direct';
+        case 'split-at':
         case 'split-term':
         case 'linearity':
         case 'scalar': return 'linearity';
@@ -422,8 +435,11 @@ function perform(action, modal = false) {
             dialog.close();
         resetUi();
         const op = action.kind;
-        if (step.state.domain === 'complete' && !save.completed.includes(level.id))
-            save.completed.push(level.id);
+        if (step.state.domain === 'complete') {
+            if (!save.completed.includes(level.id))
+                save.completed.push(level.id);
+            awardStars(save, level.id, session(), mode());
+        }
         const animation = {
             direct: 'domain', inverse: 'domain', add: 'mirror', subtract: 'mirror', move: 'mirror', multiply: 'scale', divide: 'scale', 'transfer-factor': 'scale', factor: 'factor',
         };
@@ -476,7 +492,7 @@ function scalarOwner(equation, path) {
         return transform;
     return wrapper.kind === 'I' && inner.kind === 'fraction' && !isC(scalar, 1) ? transform : undefined;
 }
-function gesture(paths) {
+function gesture(paths, _board, sign) {
     const grip = { path: paths[0] };
     if (!level || armed)
         return grip;
@@ -488,10 +504,15 @@ function gesture(paths) {
         const equation = replace(eq, path, C(neutral));
         return { side: source, preview: math(equation[source], n) };
     }
+    if (sign) {
+        const scope = parentOf(parentOf(sign));
+        const node = at(eq, sign);
+        return { path: scope, plan: { action: { kind: 'split-at', paths: [sign] }, kind: 'split', block: scope,
+                caption: 'Tire le signe vers le haut ou vers le bas pour scinder la transformée.', open: splitSign(node)[0] ? '−' : '+' } };
+    }
     for (const path of paths) {
         const node = at(eq, path);
         const parent = parentOf(path);
-        const transform = parent && parentOf(parent);
         const owner = scalarOwner(eq, path);
         if (owner) {
             return { path, plan: { action: { kind: 'scalar', paths: [owner] }, kind: 'extract',
@@ -499,10 +520,6 @@ function gesture(paths) {
         }
         if (state.domain !== 'laplace' || !parent)
             continue;
-        if (transform && at(eq, transform).kind === 'L' && at(eq, parent).kind === 'sum') {
-            return { path: grip.path, plan: { action: { kind: 'split-term', paths: [path] }, kind: 'extract', block: transform, ...preview(path, 0),
-                    caption: 'Tire le terme hors de la somme pour scinder la transformée.', open: math(node, n) } };
-        }
         const operation = at(eq, parent).kind === 'product' ? 'transfer-factor'
             : parent === sideOf(path) && eq[parent].kind === 'sum' ? 'move' : undefined;
         if (!operation)
@@ -996,7 +1013,7 @@ function hint(manual = true) {
             path = target;
             if (e.kind === 'L' && e.child.kind === 'sum') {
                 text = 'Utilise la linéarité pour traiter les termes séparément.';
-                detail = 'Sélectionne la transformée qui contient une somme, puis Scinder la somme.';
+                detail = 'Tire un signe + ou − vers le haut ou le bas. Tu peux aussi sélectionner la transformée et choisir Scinder la somme.';
             }
             else if (e.kind === 'L' && e.child.kind === 'product') {
                 text = 'Un coefficient constant peut sortir de la transformée.';
@@ -1090,7 +1107,7 @@ function hint(manual = true) {
             const expr = pending[1].child;
             if (expr.kind === 'sum') {
                 text = 'Scinde la transformée inverse de la somme.';
-                detail = 'Sélectionne le bloc de transformée inverse et choisis Scinder la somme.';
+                detail = 'Tire un signe + ou − hors de la transformée inverse, ou choisis Scinder la somme.';
             }
             else if (needsSquare(expr)) {
                 path = `${pending[0]}.0`;
