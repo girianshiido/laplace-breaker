@@ -536,7 +536,7 @@ test('Le signe moins précède la fraction et son numérateur reste manipulable'
 
 test('Campagne · chaque exercice apparaît une fois et chaque parcours se termine par un défi', async () => {
   const { worlds, isBoss, campaignLevels } = await import('../docs/app/content.js');
-  assert.equal(worlds.length, 5);
+  assert.equal(worlds.length, 6);
   assert.equal(campaignLevels.length, new Set(campaignLevels.map(level => level.id)).size);
   assert.equal(campaignLevels.length, levels.length);
   assert.ok(worlds.every(world => world.exercises.every((level, i) => isBoss(level) === (i === world.exercises.length - 1))));
@@ -545,11 +545,13 @@ test('Campagne · chaque exercice apparaît une fois et chaque parcours se termi
 for (const [id, values] of Object.entries({
   BFO: ['5/2', '-7/2'], BFA: ['-3/2', '1/2', '1/2'],
   BSO: ['1', '-1', '-3'], BOS: ['1', '-1', '-3'],
+  AP01: ['-1/2', '1', '1/2'], AP02: ['1', '0', '-1'], AP03: null,
 })) {
   test(id + ' · défi de synthèse entièrement résoluble', async () => {
     const { trigInverse } = await import('../docs/app/fractions.js');
     const { run, state, find } = transformToCoefficient(findLevel(id));
-    run(operations('split', 'right', values));
+    if (values) run(operations('split', 'right', values));
+    else run(operations('complete-square', 'right'));
     run({ kind: 'inverse' });
     for (let steps = 0; steps < 20; steps++) {
       const match = find(e => e.kind === 'I');
@@ -610,7 +612,7 @@ test('Tirer un signe scinde exactement à cet endroit, en direct et en inverse',
   assert.equal(serialize(result), serialize(sum(I(frac(C(1), S)), I(frac(C(2), S)))));
 });
 
-for (const id of ['FO09', 'FO10', 'SO09', 'BDL']) {
+for (const id of ['FO09', 'FO10', 'SO09', 'BDL', 'BAP']) {
   test(id + ' · la chaîne complète traite le retard et valide les raccordements', async () => {
     const { trigInverse } = await import('../docs/app/fractions.js');
     const level = findLevel(id);
@@ -631,7 +633,7 @@ for (const id of ['FO09', 'FO10', 'SO09', 'BDL']) {
       if (child.kind === 'delayS') {
         count++;
         run(operations('translate', path));
-        const values = id === 'SO09' ? ['1/2', '-1/2', '-1'] : ['3/2', '-3/2'];
+        const values = id === 'SO09' ? ['1/2', '-1/2', '-1'] : id === 'BAP' ? ['1', '-1', '-2'] : ['3/2', '-3/2'];
         run(operations('split', path + '.0.0', values));
         continue;
       }
@@ -658,4 +660,29 @@ test('Une discontinuité de y ou, au second ordre, de y′ invalide le raccordem
   const second = findLevel('SO09');
   const ramp = delay('delayT', q(3), product(E(q(-1)), trig('sin', q(1))));
   assert.throws(() => oracle(second, ramp), /raccorder/);
+});
+
+test('Transformées directes et inverses · chaque exercice accepte une réponse exacte', async () => {
+  const { verifyTransform, trainingCount } = await import('../docs/app/training.js');
+  const notation = { variable: 's', causal: false };
+  const direct = ['3/s', '2/s^2', '1/(s+3)', '(3s-2)/s^2', '1/(s+2)^2',
+    '3/(s^2+9)', '2s/(s^2+4)', '(s+1)/(s^2+2s+5)'];
+  const inverse = ['3U(t)', '2t', 'e^{-3t}', '3-2t', 'exp(-2t)t', '-sin(-3t)', '4cos(2t)/2',
+    'exp(-t)cos(2t)'];
+  assert.equal(direct.length, trainingCount);
+  direct.forEach((answer, i) => verifyTransform('direct', i, answer.replaceAll('s', 'p'), { ...notation, variable: 'p' }));
+  inverse.forEach((answer, i) => verifyTransform('inverse', i, answer, notation));
+  assert.throws(() => verifyTransform('direct', 2, '1/(s-3)', notation), /soustrais/);
+  assert.throws(() => verifyTransform('inverse', 4, 'exp(-2t)', notation), /pôle|carré/);
+});
+
+test('Académie · signe de la vitesse initiale et paramètres de translation', async () => {
+  const { challengeFor } = await import('../docs/app/academy.js');
+  const n = { variable: 'p', causal: false };
+  const derivative = challengeFor('derivative2', n, 0);
+  assert.match(derivative.check(['p²Y-py0-v0', '2', '-1']), /Exact/);
+  assert.throws(() => derivative.check(['p²Y-py0-v0', '2', '1']), /opposé/);
+  const translation = challengeFor('translation', n, 0);
+  assert.match(translation.check(['2', '-3', '1']), /Exact/);
+  assert.throws(() => translation.check(['-2', '-3', '1']), /retard/);
 });

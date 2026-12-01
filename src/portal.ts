@@ -4,8 +4,8 @@ import { lessons } from './academy.js';
 import { errorLabels, masteryStatus, modeLabels, modeDescription, skillLabels, type Mastery, type Skill } from './mastery.js';
 import { escape } from './render.js';
 
-export type Section = 'campaign' | 'academy' | 'lab' | 'mastery';
-export const sectionLabels: Record<Section, string> = { campaign: 'Campagne', academy: 'Académie', lab: 'Laboratoire', mastery: 'Maîtrise' };
+export type Section = 'campaign' | 'transforms' | 'academy' | 'lab' | 'mastery';
+export const sectionLabels: Record<Section, string> = { transforms: 'Transformées', campaign: 'Campagne', academy: 'Académie', lab: 'Laboratoire', mastery: 'Maîtrise' };
 export const skills = Object.keys(skillLabels) as Skill[];
 
 export function sectionOf(hash: string): Section | undefined {
