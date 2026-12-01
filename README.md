@@ -1,6 +1,6 @@
 # Laplace Breaker
 
-Jeu de résolution d’équations différentielles du premier et du second ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.9.0 propose un entraînement de 28 calculs de transformées et 31 équations à résoudre, réparties en six parcours. Les signaux retardés introduisent la translation, la vérification des raccordements et les commandes par morceaux. Le parcours **Applications** présente des circuits RC et RLC et un système mécanique amorti. Chaque parcours se termine par un défi de synthèse. Une résolution validée rapporte de une à trois étoiles selon les indices et les erreurs, et le meilleur score est conservé entre les tentatives.
+Jeu de résolution d’équations différentielles du premier et du second ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.9.1 propose un entraînement de 28 calculs de transformées et 31 équations à résoudre, réparties en six parcours. Les signaux retardés introduisent la translation, la vérification des raccordements et les commandes par morceaux. Le parcours **Applications** présente des circuits RC et RLC et un système mécanique amorti. Chaque parcours se termine par un défi de synthèse. Une résolution validée rapporte de une à trois étoiles selon les indices et les erreurs, et le meilleur score est conservé entre les tentatives.
 
 [Jouer sur GitHub Pages](https://girianshiido.github.io/laplace-breaker/)
 

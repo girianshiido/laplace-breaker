@@ -272,3 +272,23 @@ dialog::backdrop{background:#070b16bd}
 .workshop-history{margin-top:.7rem}
 .workshop-history ol{padding-inline-start:1.55rem}
 .workshop-history li{margin-block:.55rem}
+
+.play-equation{gap:.22rem}
+.play-equation .side{gap:.24rem}
+.play-equation .addend{display:inline-flex;align-items:center;gap:.24rem;flex:none}
+.play-equation .operator-sign{min-inline-size:.8em;line-height:1}
+.play-equation [data-term-sign]{touch-action:none;cursor:grab}
+.play-equation .equal{padding:0 .12rem}
+.play-equation .math-token{min-width:0;padding-inline:.16rem}
+.equation-stacked{flex-direction:column;align-items:stretch;width:100%;min-width:0;gap:.12rem}
+.equation-stacked .side{flex-wrap:wrap;min-height:0}
+.equation-stacked .equal{align-self:center}
+@media(max-width:510px){
+  .arena{padding-inline:.25rem}
+  .arena-scroll{padding-inline:.22rem}
+  .play-equation,.play-equation .side,.play-equation .addend{gap:.13rem}
+  .play-equation .math-token{padding-inline:.1rem;min-height:44px}
+  .play-equation math{font-size:clamp(1rem,4.35vw,1.30rem)}
+  .play-equation .operator-sign{font-size:1.04rem}
+  .play-equation .equal{font-size:1.45rem;min-inline-size:1.05rem}
+}

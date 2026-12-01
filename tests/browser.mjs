@@ -56,8 +56,20 @@ try {
   async function isolateY() {
     await press('direct');
     await local('linearity', 'left');
-    await local('evaluate', 'right');
+
     await local('evaluate', 'left.0');
+    const alignment = await page.locator('.play-equation').evaluate(board => {
+      const area = board.closest('.arena-scroll').getBoundingClientRect();
+      const right = board.querySelector('.side:last-child math').getBoundingClientRect();
+      const sign = board.querySelector('[data-term-sign="left.1"]').getBoundingClientRect();
+      const first = board.querySelector('[data-value="left.0"] math').getBoundingClientRect();
+      const second = board.querySelector('[data-value="left.1"] math').getBoundingClientRect();
+      return { visible: right.left >= area.left && right.right <= area.right,
+        offset: Math.abs((sign.left + sign.right - first.right - second.left) / 2) };
+    });
+    assert.ok(alignment.visible, 'Le membre droit doit être visible après la formule de dérivation.');
+    assert.ok(alignment.offset <= 2, `Le moins est décalé de ${alignment.offset} px.`);
+    await local('evaluate', 'right');
     await local('scalar', 'left.2');
     await pick('left.2');
     await local('evaluate', 'left.2.1', '.children');
@@ -359,11 +371,12 @@ try {
   assert.equal(await yParenthesis.getAttribute('stretchy'), 'false');
   assert.ok(await yParenthesis.evaluate(node =>
     parseFloat(getComputedStyle(node).fontSize) < parseFloat(getComputedStyle(node.nextElementSibling).fontSize)));
-  for (const point of ['left.1.0', 'left.1.1']) {
-    await page.locator(`.arena [data-grip="${point}"]`).scrollIntoViewIfNeeded();
+  for (const point of ['[data-term-sign="left.1"]', '[data-grip="left.1.1"]']) {
+    const source = page.locator('.arena ' + point);
+    await source.scrollIntoViewIfNeeded();
     const equal = await page.locator('.arena .equal').boundingBox();
     assert.ok(equal);
-    await gesture(page.locator(`.arena [data-grip="${point}"]`),
+    await gesture(source,
       p => ({ x: Math.round(equal.x + equal.width + 26), y: p.y }), true, async () => {
         assert.equal(await page.locator('.laplace-ghost').textContent(), '−4');
         assert.equal(await page.locator('.drag-preview').textContent(), 'sY(s)+Y(s)');

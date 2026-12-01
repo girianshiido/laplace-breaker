@@ -181,10 +181,10 @@ function side(eq, sideName, domain) {
     return terms(expr).map((term, i) => {
         const [minus] = splitSign(term);
         const fractionTerm = expr.kind === 'sum' && term.kind === 'fraction';
-        const separatedMinus = i > 0 && minus && fractionTerm;
+        const separatedMinus = i > 0 && minus;
         const sign = separatedMinus ? '−' : i && !minus ? '+' : '';
         const path = expr.kind === 'sum' ? `${sideName}.${i}` : sideName;
-        return `${sign ? `<span class="operator-sign" aria-hidden="true">${sign}</span>` : ''}${token(term, path, separatedMinus, domain === 'inverse' && !contains(term, 'I'), fractionTerm)}`;
+        return `<span class="addend">${sign ? `<span class="operator-sign"${separatedMinus ? ` data-term-sign="${path}"` : ''} aria-hidden="true">${sign}</span>` : ''}${token(term, path, separatedMinus, domain === 'inverse' && !contains(term, 'I'), fractionTerm)}</span>`;
     }).join('');
 }
 function choices(state) {
@@ -295,7 +295,7 @@ function arena(state) {
     </details>
     <div class="arena ${flash}"><div class="arena-scroll" tabindex="0" aria-label="Équation active. Faire défiler horizontalement si nécessaire.">
     ${resolved ? `<div class="equation">${equationHTML(equation, n, domain)}</div>`
-        : `<div class="equation"><div class="side" aria-label="Membre gauche">${side(equation, 'left', domain)}</div><span class="equal" aria-label="égale">=</span><div class="side" aria-label="Membre droit">${side(equation, 'right', domain)}</div></div>`}
+        : `<div class="equation play-equation"><div class="side" aria-label="Membre gauche">${side(equation, 'left', domain)}</div><span class="equal" aria-label="égale">=</span><div class="side" aria-label="Membre droit">${side(equation, 'right', domain)}</div></div>`}
     </div>
     ${!resolved ? `<div class="side-controls">
       ${actionButton('pick', 'Membre gauche', { value: 'left', className: selected.includes('left') ? 'tool selected' : 'tool' })}
@@ -365,6 +365,7 @@ function render() {
         app.innerHTML = nav(section) + content;
     }
     const next = app.querySelector('.arena-scroll');
+    fitEquation();
     if (next && !flash)
         next.scrollLeft = scroll;
     if (action)
@@ -385,7 +386,18 @@ function setPlots() {
     if (chart && level)
         drawPlot(chart, level, oracle(level, current().equation.right).basis, notation().causal);
 }
-window.addEventListener('resize', setPlots);
+function fitEquation() {
+    const scroller = app.querySelector('.arena-scroll');
+    const board = scroller?.querySelector('.play-equation');
+    if (!scroller || !board || board.classList.contains('dragging'))
+        return;
+    board.classList.remove('equation-stacked');
+    const style = getComputedStyle(scroller);
+    const available = scroller.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    board.classList.toggle('equation-stacked', board.offsetWidth > available + 1);
+}
+window.addEventListener('resize', () => { fitEquation(); setPlots(); });
+void document.fonts.ready.then(fitEquation);
 function practiced(kind, node) {
     switch (kind) {
         case 'derive':
@@ -1216,6 +1228,11 @@ function restart() {
     body.querySelector('#cancel-restart').onclick = () => dialog.close();
 }
 app.addEventListener('click', event => {
+    const termSign = event.target.closest('[data-term-sign]')?.dataset.termSign;
+    if (termSign) {
+        pick(termSign);
+        return;
+    }
     const button = event.target.closest('button[data-action]');
     if (!button)
         return;

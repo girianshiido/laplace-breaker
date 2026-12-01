@@ -42,6 +42,10 @@ export function bindDrag<T>(
         event.clientY < bound.top - 6 || event.clientY > bound.bottom + 6);
     }
     const middle = active.middle;
+    if (active.board.classList.contains('equation-stacked')) {
+      if (middle === undefined || event.clientX < rect.left - 12 || event.clientX > rect.right + 12) return false;
+      return plan.block.startsWith('left') ? event.clientY > middle + 8 : event.clientY < middle - 8;
+    }
     if (middle === undefined || event.clientY < rect.top - 26 || event.clientY > rect.bottom + 26) return false;
     return plan.block.startsWith('left') ? event.clientX > middle + 8 : event.clientX < middle - 8;
   }
@@ -73,7 +77,9 @@ export function bindDrag<T>(
       .find(node => pathOf(node) === plan.block)?.getBoundingClientRect();
     hand.equal = hand.board.querySelector<HTMLElement>('.equal') ?? undefined;
     if (hand.equal) {
-      hand.middle = hand.equal.getBoundingClientRect().left + hand.equal.offsetWidth / 2;
+      const rect = hand.equal.getBoundingClientRect();
+      hand.middle = hand.board.classList.contains('equation-stacked')
+        ? (rect.top + rect.bottom) / 2 : (rect.left + rect.right) / 2;
       hand.equal.textContent = '⋯';
       hand.equal.setAttribute('aria-label', 'Égalité suspendue pendant le déplacement');
     }
@@ -106,7 +112,9 @@ export function bindDrag<T>(
     if (hand) clean();
     if (event.button !== 0 || !event.isPrimary) return;
     const target = event.target as Element;
-    const sensor = target.closest<HTMLElement>('.math-token[data-value]');
+    const signToken = target.closest('[data-term-sign]')?.nextElementSibling;
+    const sensor = target.closest<HTMLElement>('.math-token[data-value]') ??
+      (signToken instanceof HTMLElement && signToken.matches('.math-token[data-value]') ? signToken : null);
     const board = sensor?.closest<HTMLElement>('.equation');
     if (!sensor || !board) return;
     const paths: Path[] = [];
