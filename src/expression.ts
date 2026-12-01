@@ -7,7 +7,8 @@ export type Expr =
   | { kind: 'sum' | 'product'; terms: Expr[] }
   | { kind: 'fraction'; top: Expr; bottom: Expr }
   | { kind: 'power'; child: Expr; degree: number }
-  | { kind: 'L' | 'I'; child: Expr };
+  | { kind: 'L' | 'I'; child: Expr }
+  | { kind: 'delayS' | 'delayT'; shift: Q; child: Expr };
 
 export type Equation = Readonly<{ left: Expr; right: Expr }>;
 export const C = (value: Q | number): Expr => ({ kind: 'q', value: typeof value === 'number' ? q(value) : value });
@@ -22,6 +23,8 @@ export const Y: Expr = { kind: 'Y' };
 export const y: Expr = { kind: 'y' };
 export const initial: Expr = { kind: 'initial' };
 export const derivative: Expr = { kind: 'derivative' };
+export const delay = (kind: 'delayS' | 'delayT', shift: Q, child: Expr): Expr =>
+  shift.n && !isC(child, 0) ? { kind, shift, child } : child;
 export const L = (child: Expr): Expr => ({ kind: 'L', child });
 export const I = (child: Expr): Expr => ({ kind: 'I', child });
 export const frac = (top: Expr, bottom: Expr): Expr => ({ kind: 'fraction', top, bottom });
@@ -56,7 +59,7 @@ export function children(e: Expr): Expr[] {
   switch (e.kind) {
     case 'sum': case 'product': return e.terms;
     case 'fraction': return [e.top, e.bottom];
-    case 'power': case 'L': case 'I': return [e.child];
+    case 'power': case 'L': case 'I': case 'delayS': case 'delayT': return [e.child];
     default: return [];
   }
 }
@@ -89,7 +92,7 @@ export function replace(equation: Equation, path: Path, next: Expr): Equation {
     case 'sum': updated = sum(...parts); break;
     case 'product': updated = product(...parts); break;
     case 'fraction': updated = frac(parts[0], parts[1]); break;
-    case 'power': case 'L': case 'I': updated = { ...expression, child: parts[0] }; break;
+    case 'power': case 'L': case 'I': case 'delayS': case 'delayT': updated = { ...expression, child: parts[0] }; break;
     default: throw Error('Cette sous-expression ne possède pas de bloc interne.');
   }
   return replace(equation, parent, updated);

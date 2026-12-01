@@ -26,27 +26,50 @@ function rational(f: Format, value: Q): string {
   const result = magnitude.d === 1n ? numerator : frac(f, numerator, mn(f, String(magnitude.d)));
   return (value.n < 0n ? mo(f, '−') : '') + result;
 }
+function timeArgument(f: Format, shift?: Q) {
+  return mi(f, 't') + (shift?.n ? mo(f, '−') + rational(f, shift) : '');
+}
+function delayedStep(f: Format, shift: Q) {
+  return mi(f, 'U') + paren(f, timeArgument(f, shift));
+}
+function delayFactor(f: Format, variable: Notation['variable'], shift: Q) {
+  return sup(f, mi(f, 'e'), mo(f, '−') + (shift.n === shift.d ? '' : rational(f, shift)) + mi(f, variable));
+}
+function shifted(f: Format, child: Expr, shift: Q, render: (offset?: Q) => string) {
+  const hasInverse = contains(child, 'I');
+  const body = isC(child, 1) ? '' : render(hasInverse ? undefined : shift);
+  const substitution = f === 'tex' ? ' _{' + mi(f, 't') + '\\mapsto ' + timeArgument(f, shift) + '}'
+    : '<msub><mrow><mo>[</mo>' + body + '<mo>]</mo></mrow><mrow><mi>t</mi><mo>↦</mo>' + timeArgument(f, shift) + '</mrow></msub>';
+  const content = hasInverse ? f === 'tex' ? '\\left[' + body + '\\right]' + substitution : substitution
+    : child.kind === 'sum' ? paren(f, body) : body;
+  return content + delayedStep(f, shift);
+}
+
 function original(f: Format, e: Expr, notation: Notation) {
   const body = expression(f, e, notation);
-  if (!notation.causal || isC(e, 0)) return body;
+  if (!notation.causal || isC(e, 0) || contains(e, 'delayT')) return body;
   return (e.kind === 'sum' ? paren(f, body) : body) + step(f);
 }
-function expression(f: Format, e: Expr, notation: Notation): string {
-  const render = (child: Expr) => expression(f, child, notation);
+function expression(f: Format, e: Expr, notation: Notation, offset?: Q): string {
+  const render = (child: Expr) => expression(f, child, notation, offset);
+  const time = timeArgument(f, offset);
+  const factorTime = offset?.n ? paren(f, time) : time;
   switch (e.kind) {
     case 'q': return rational(f, e.value);
     case 'parameter': return mi(f, 'abcd'[e.index] ?? '?');
     case 'exp': {
       const rate = e.value.n === e.value.d ? '' : e.value.n === -e.value.d ? mo(f, '−') : rational(f, e.value);
-      return sup(f, mi(f, 'e'), rate + mi(f, 't'));
+      return sup(f, mi(f, 'e'), rate + factorTime);
     }
     case 'sin': case 'cos': {
       const symbol = f === 'tex' ? '\\' + e.kind : e.kind;
       const frequency = e.value.n === e.value.d ? '' : rational(f, e.value);
-      return mi(f, symbol) + paren(f, frequency + mi(f, 't'));
+      return mi(f, symbol) + paren(f, frequency ? frequency + factorTime : time);
     }
+    case 'delayS': return delayFactor(f, notation.variable, e.shift) + (e.child.kind === 'sum' ? paren(f, render(e.child)) : isC(e.child, 1) ? '' : render(e.child));
+    case 'delayT': return shifted(f, e.child, e.shift, amount => expression(f, e.child, notation, amount));
     case 's': return mi(f, notation.variable);
-    case 't': return mi(f, 't');
+    case 't': return factorTime;
     case 'Y': return func(f, 'Y', notation.variable);
     case 'y': return func(f, 'y', 't');
     case 'initial': return mi(f, 'y') + paren(f, mn(f, '0'));
@@ -83,8 +106,8 @@ export function playMath(e: Expr, n: Notation, path: Path, options: PlayOptions 
     const pressed = options.selected?.includes(id) ?? false;
     return `<mrow data-grip="${id}"${options.keyboard ? ` tabindex="0" role="button" aria-pressed="${pressed}"` : ''} class="math-grip${pressed ? ' grip-selected' : ''}">${content}</mrow>`;
   }
-  function draw(node: Expr, id: Path, unsigned = false, causal = false, splitSigns = false): string {
-    const child = (value: Expr, i: number, abs = false, cs = false) => draw(value, `${id}.${i}`, abs, cs);
+  function draw(node: Expr, id: Path, unsigned = false, causal = false, splitSigns = false, offset?: Q): string {
+    const child = (value: Expr, i: number, abs = false, cs = false) => draw(value, `${id}.${i}`, abs, cs, false, offset);
     let output: string;
     switch (node.kind) {
       case 'q':
@@ -96,7 +119,7 @@ export function playMath(e: Expr, n: Notation, path: Path, options: PlayOptions 
           const sign = negative ? '−' : i ? '+' : '';
           const operator = splitSigns && i
             ? `<mo class="sum-grip" data-sum-grip="${id}.${i}" lspace=".25em" rspace=".25em">${sign}</mo>` : sign ? mo(f, sign) : '';
-          return operator + child(term, i, negative);
+          return operator + child(term, i, negative, causal && !splitSigns && contains(node, 'delayT'));
         }).join('');
         break;
       case 'product':
@@ -120,21 +143,29 @@ export function playMath(e: Expr, n: Notation, path: Path, options: PlayOptions 
         output = sup(f, node.child.kind === 's' || node.child.kind === 't' ? base : paren(f, base), mn(f, String(node.degree)));
         break;
       }
+      case 'delayS': {
+        const factor = `<mrow data-delay-grip="${id}" class="sum-grip">${delayFactor(f, n.variable, node.shift)}</mrow>`;
+        output = factor + (node.child.kind === 'sum' ? paren(f, child(node.child, 0)) : isC(node.child, 1) ? '' : child(node.child, 0));
+        break;
+      }
+      case 'delayT':
+        output = shifted(f, node.child, node.shift, amount => draw(node.child, `${id}.0`, false, false, false, amount));
+        break;
       case 'L': case 'I': {
         const symbol = `<mi data-operator-grip="${id}">ℒ</mi>`;
         output = (node.kind === 'L' ? symbol : sup(f, symbol, mo(f, '−') + mn(f, '1'))) +
           paren(f, draw(node.child, `${id}.0`, false, node.kind === 'L' && n.causal, true));
         break;
       }
-      default: output = expression(f, node, n);
+      default: output = expression(f, node, n, offset);
     }
-    if (causal && !isC(node, 0)) output = (node.kind === 'sum' ? paren(f, output) : output) + step(f);
+    if (causal && !isC(node, 0) && !contains(node, 'delayT')) output = (node.kind === 'sum' ? paren(f, output) : output) + step(f);
     return grip(output, id, node);
   }
   return mathWrap(draw(e, path, options.unsigned, options.causal));
 }
 function temporal(f: Format, e: Expr, notation: Notation): string {
-  if (!contains(e, 'I')) return original(f, e, notation);
+  if (!contains(e, 'I', 'delayT')) return original(f, e, notation);
   if (e.kind !== 'sum') return expression(f, e, notation);
   return e.terms.map((part, i) => {
     const [negative, positive] = splitSign(part);
@@ -162,6 +193,7 @@ export const initialHTML = (n: Notation, value: number, slope = false) => equati
 export function explain(operation: string, n: Notation, operand = ''): string {
   const text: Record<string, string> = {
     direct: n.causal ? 'On applique la transformée de Laplace aux deux membres. Chaque terme sur t ≥ 0 est prolongé par zéro. Y est la transformée de y(t)U(t).' : 'On applique la transformée de Laplace aux deux membres sur t ≥ 0 et on note Y la transformée de y.',
+    translate: 'Le facteur exponentiel devient un retard dans le temps. On décale l’original et on écrit l’échelon retardé.',
     'split-at': 'Par linéarité, on scinde la transformée au niveau du signe saisi.',
     'split-term': 'Par linéarité, on sépare le terme saisi du reste de la somme.',
     'expand-clean': 'On distribue le facteur et on calcule les produits numériques.',

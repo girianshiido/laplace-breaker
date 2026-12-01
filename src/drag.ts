@@ -14,7 +14,7 @@ let suppressClick = false;
 
 export function bindDrag<T>(
   root: HTMLElement,
-  resolve: (paths: Path[], board: HTMLElement, sign?: Path) => Grip<T>,
+  resolve: (paths: Path[], board: HTMLElement, sign?: Path, spectralDelay?: Path) => Grip<T>,
   select: (path: Path, board: HTMLElement) => void,
   commit: (action: T) => void,
   signal?: AbortSignal,
@@ -117,7 +117,8 @@ export function bindDrag<T>(
     if (!paths.includes(rootPath)) paths.push(rootPath);
     const sign = target.closest('[data-sum-grip]');
     const cut = sign?.getAttribute('data-sum-grip') as Path | undefined;
-    hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board, cut), board, sign: sign ?? undefined,
+    const spectralDelay = target.closest('[data-delay-grip]')?.getAttribute('data-delay-grip') as Path | undefined;
+    hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board, cut, spectralDelay), board, sign: sign ?? undefined,
       started: false, moved: false, timer: window.setTimeout(start, holdDelay) };
   }, { signal });
   window.addEventListener('pointerdown', event => {

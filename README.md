@@ -1,10 +1,10 @@
 # Laplace Breaker
 
-Jeu de résolution d’équations différentielles du premier et du second ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.5.0 propose 23 exercices répartis en quatre parcours. Chaque parcours se termine par un défi de synthèse. Une résolution validée rapporte de une à trois étoiles selon les indices et les erreurs, et le meilleur score est conservé entre les tentatives.
+Jeu de résolution d’équations différentielles du premier et du second ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.6.0 propose 27 exercices répartis en cinq parcours. Les signaux retardés introduisent la translation, la vérification des raccordements et les commandes par morceaux. Chaque parcours se termine par un défi de synthèse. Une résolution validée rapporte de une à trois étoiles selon les indices et les erreurs, et le meilleur score est conservé entre les tentatives.
 
 [Jouer sur GitHub Pages](https://girianshiido.github.io/laplace-breaker/)
 
-Les blocs de l’équation se sélectionnent à la souris, au clavier ou au toucher. La barre d’opérations permet d’appliquer la même transformation aux deux membres. Le formulaire, les indices et l’historique sont accessibles pendant la résolution. La vérification finale contrôle séparément l’équation différentielle et la condition initiale, en calcul exact. La résolution rédigée peut être imprimée ou exportée en LaTeX.
+Les blocs de l’équation se sélectionnent à la souris, au clavier ou au toucher. La barre d’opérations permet d’appliquer la même transformation aux deux membres. Le formulaire, les indices et l’historique sont accessibles pendant la résolution. La vérification finale contrôle séparément l’équation différentielle et les conditions initiales, en calcul exact. La résolution rédigée peut être imprimée ou exportée en LaTeX.
 
 Les options permettent de travailler en \(s\) ou en \(p\) et d’expliciter l’échelon unité \(U(t)\) ou de rester sur le demi-axe positif. La progression et les réglages sont conservés dans le navigateur. Après mise en cache, la PWA fonctionne hors ligne. À l’installation, la commande **Installer** disparaît et **Mise à jour** se met en évidence dès qu’une nouvelle version est prête.
 
