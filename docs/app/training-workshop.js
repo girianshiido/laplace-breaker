@@ -1,12 +1,14 @@
+import { decomposeFraction, startDecomposition } from './decomposition.js';
+import { centerNumerator } from './fractions.js';
 import { q, times, readQ } from './exact.js';
-import { C, children, delay, frac, poleFactor, pow, product, replace, sum } from './expression.js';
+import { C, I, children, delay, frac, poleFactor, pow, product, replace, sum } from './expression.js';
 import { extract, linearity } from './engine.js';
 import { spectrumEqual, spectralConstant } from './spectrum.js';
 import { parseOperand } from './operand.js';
 import { escape, math } from './render.js';
 import { timeTerms } from './time.js';
-const ruleLabels = { linearity: 'Scinder la somme', scalar: 'Sortir le coefficient', translate: 'Appliquer la translation' };
-const rules = ['linearity', 'scalar', 'translate'];
+const ruleLabels = { linearity: 'Scinder la somme', scalar: 'Sortir le coefficient', translate: 'Appliquer la translation', center: 'Scinder le numérateur' };
+const rules = ['linearity', 'scalar', 'translate', 'center'];
 export const startTransformWorkshop = (expression) => ({ steps: [{ expression }] });
 const snapshot = (workshop) => workshop.steps.at(-1);
 const equation = (workshop) => ({ left: snapshot(workshop).expression, right: C(0) });
@@ -37,6 +39,11 @@ function rewrite(node, rule) {
         return linearity(node);
     if (rule === 'scalar')
         return extract(node);
+    if (rule === 'center') {
+        if (node.kind !== 'I')
+            throw Error('Sélectionne une transformée inverse.');
+        return I(centerNumerator(node.child));
+    }
     if (node.kind === 'L' && node.child.kind === 'delayT')
         return delay('delayS', node.child.shift, { kind: 'L', child: node.child.child });
     if (node.kind === 'I' && node.child.kind === 'delayS')
@@ -51,7 +58,28 @@ export function rewriteTransformWorkshop(workshop, rule) {
     return record(workshop, block.path, result, rule === 'linearity'
         ? 'Par linéarité, on traite les termes séparément.'
         : rule === 'scalar' ? 'Le coefficient constant multiplie la transformée du bloc.'
-            : 'La translation relie l’échelon retardé au facteur exponentiel.');
+            : rule === 'center' ? 'Le numérateur est scindé pour faire apparaître les termes en sinus et en cosinus.'
+                : 'La translation relie l’échelon retardé au facteur exponentiel.');
+}
+export function workshopDecomposition(workshop) {
+    const node = active(workshop)?.node;
+    if (node?.kind !== 'I' || node.child.kind !== 'fraction')
+        return;
+    try {
+        const initial = startDecomposition(node.child);
+        if (node.child.top.kind === 'q' && initial.slots.slice(1).every(slot => slot.order > 1))
+            return;
+        return initial;
+    }
+    catch {
+        return undefined;
+    }
+}
+export function applyWorkshopDecomposition(workshop, values) {
+    const block = active(workshop);
+    if (block?.node.kind !== 'I')
+        throw Error('Sélectionne une fraction à inverser.');
+    return record(workshop, block.path, I(decomposeFraction(block.node.child, values)), 'La décomposition en éléments simples est vérifiée.');
 }
 export function laplaceOf(e) {
     return sum(...timeTerms(e).map(term => {
@@ -135,7 +163,8 @@ export function transformWorkshopMarkup(workshop, notation) {
             return false;
         }
     });
-    const commands = available.map(rule => button('workshop-rule', ruleLabels[rule], rule)).join('');
+    const commands = available.map(rule => button('workshop-rule', ruleLabels[rule], rule)).join('') +
+        (workshopDecomposition(workshop) ? button('workshop-decompose', 'Décomposer en éléments simples') : '');
     const panel = selected
         ? '<div class="lesson-controls transform-blocks" aria-label="Transformées à calculer">' + choices + '</div>' +
             '<div class="lesson-controls">' + commands + '</div>' +

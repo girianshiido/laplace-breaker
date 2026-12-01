@@ -1,11 +1,11 @@
 import { containsDelay, spectrum, spectrumEqual, spectrumExpr } from './spectrum.js';
 import { derivativeFormula, firstDerivative, writtenSplit } from './construction.js';
-import { q, eq, zero, one, neg, times, readQ, rf, rEq, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
+import { q, eq, zero, one, neg, times, readQ, rf, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
 import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, E, trig, delay, isDerivative, L, I, frac, pow, poleFactor, isC, affine, affineEq, independent, rfExpr, } from './expression.js';
 import { problem } from './content.js';
 import { timeTerms, collectTime, expressionForTime, derivativeOf, valueAtZero, hasJump } from './time.js';
 import { alone, commonDenominator, factorPoles, cancelFactor, inverseModel, fractionForWorkshop, completeSquare, trigInverse, centerNumerator } from './fractions.js';
-import { decompositionTerms } from './decomposition.js';
+import { decomposeFraction } from './decomposition.js';
 export { fractionForWorkshop, inverseModel } from './fractions.js';
 import { parseOperand } from './operand.js';
 export const initialState = (level) => ({ equation: problem(level), domain: 'time', exclusions: [] });
@@ -116,15 +116,6 @@ function factor(e, selection) {
     const indexes = new Set(chosen.map(t => t.index));
     const coefficient = sum(...chosen.map(t => rfExpr(t.value.a)));
     return sum(...e.terms.flatMap((term, i) => i === chosen[0].index ? [product(coefficient, Y)] : indexes.has(i) ? [] : [term]));
-}
-function split(e, level, values) {
-    const { value, slots, factors } = fractionForWorkshop(e, level);
-    if (values.length !== slots.length)
-        throw Error('Renseigne tous les coefficients du gabarit.');
-    const result = sum(...decompositionTerms(slots, factors, values.map(value => C(readQ(value)))));
-    if (!rEq(value, alone(result)))
-        throw Error('Les coefficients ne redonnent pas la fraction initiale. Vérifie le numérateur après mise au même dénominateur.');
-    return result;
 }
 function identify(e, values) {
     if (e.kind !== 'I')
@@ -445,7 +436,7 @@ export function apply(level, state, action) {
             next = factor(value, selection);
             break;
         case 'split':
-            next = split(value, level, action.values ?? []);
+            next = decomposeFraction(value, action.values ?? [], level);
             break;
         case 'split-written': {
             fractionForWorkshop(value, level);
