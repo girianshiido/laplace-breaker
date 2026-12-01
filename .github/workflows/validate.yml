@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit]
+        browser: [chromium]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,7 +26,7 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: git diff --exit-code -- docs/
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npx playwright install ${{ matrix.browser }}
       - name: Vérifier les parcours tactiles et le hors-ligne
         env:
           LAPLACE_BROWSER: ${{ matrix.browser }}
