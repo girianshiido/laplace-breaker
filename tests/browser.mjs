@@ -432,6 +432,7 @@ try {
   assert.match(await page.locator('.arena .side').last().textContent(), /U\(t−1\)/);
   assert.match(await page.locator('.feedback').textContent(), /retard dans le temps/);
   await page.goto(url + '#BDL');
+  await page.getByRole('heading', { name: 'Une commande qui s’arrête', exact: true }).waitFor();
   await page.evaluate(async () => {
     const { findLevel } = await import(new URL('app/content.js', location.href).href);
     const { at, children } = await import(new URL('app/expression.js', location.href).href);
@@ -459,9 +460,10 @@ try {
     run({ kind: 'inverse' });
     const { data } = load();
     data.sessions.BDL = session;
-    persist(data);
+    if (!persist(data)) throw Error('Impossible de préparer la partie de test BDL.');
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.game[data-domain="inverse"]').waitFor();
   const inverseMinus = page.locator('.arena [data-sum-grip="right.0.1"]');
   assert.equal(await inverseMinus.textContent(), '−');
   await inverseMinus.scrollIntoViewIfNeeded();
