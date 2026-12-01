@@ -220,8 +220,10 @@ dialog::backdrop{background:#070b16bd}
 
 .workshop-fraction{display:flex;align-items:center;gap:.45rem;min-height:6rem;overflow:auto;white-space:nowrap;user-select:none;-webkit-user-select:none}
 .workshop-fraction math,.workshop-arena math{font-size:clamp(1.15rem,4vw,1.8rem)}
-.workshop-fraction [data-grip]{border-radius:.18em;cursor:pointer}
-.workshop-fraction [data-grip]:hover,.workshop-fraction [data-grip]:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+.workshop-interactive{position:relative;display:inline-flex;flex:0 0 auto;align-items:center}
+.workshop-interactive math{pointer-events:none}
+.workshop-hit,.workshop-hit:hover:not(:disabled),.workshop-hit:active:not(:disabled){position:absolute;min-height:0;padding:0;border:0;border-radius:.2em;background:transparent;translate:none}
+.workshop-hit:hover:not(:disabled),.workshop-hit:focus-visible{outline:2px solid var(--mint);outline-offset:0}
 .workshop-arena{min-height:0;border:1px solid var(--line);border-radius:.65rem}
 .workshop-arena .system-row { min-width:min(100%,18rem);padding:0 .35rem; }
 .workshop-arena .system-row+.system-row{border-top:1px solid var(--line)}
