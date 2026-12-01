@@ -345,6 +345,35 @@ try {
   });
   assert.match(await page.locator('.arena .side').last().textContent(), /U\(t−1\)/);
   assert.match(await page.locator('.feedback').textContent(), /retard dans le temps/);
+  // This generated exercise starts with y(0)=4, so substituting creates a signed number.
+  await page.goto(url + '#G1-C-3y');
+  await page.locator('.game[data-domain="time"]').waitFor();
+  await action('direct').press('Enter');
+  await local('linearity', 'left', '.side-controls');
+  await local('evaluate', 'right');
+  await local('evaluate', 'left.0');
+  await pick('left.1');
+  await local('substitute', 'left.1.1', '.children');
+  await local('evaluate', 'left.2');
+  const yParenthesis = page.locator('.arena .short-paren').first();
+  assert.equal(await yParenthesis.getAttribute('stretchy'), 'false');
+  assert.ok(await yParenthesis.evaluate(node =>
+    parseFloat(getComputedStyle(node).fontSize) < parseFloat(getComputedStyle(node.nextElementSibling).fontSize)));
+  for (const point of ['left.1.0', 'left.1.1']) {
+    await page.locator(`.arena [data-grip="${point}"]`).scrollIntoViewIfNeeded();
+    const equal = await page.locator('.arena .equal').boundingBox();
+    assert.ok(equal);
+    await gesture(page.locator(`.arena [data-grip="${point}"]`),
+      p => ({ x: Math.round(equal.x + equal.width + 26), y: p.y }), true, async () => {
+        assert.equal(await page.locator('.laplace-ghost').textContent(), '−4');
+        assert.equal(await page.locator('.drag-preview').textContent(), 'sY(s)+Y(s)');
+      });
+    assert.match(await page.locator('.arena .side').first().textContent(), /sY\(s\)\+Y\(s\)$/);
+    assert.equal(await page.locator('.arena .side').last().textContent(), '1s+4');
+    const savedAction = await page.evaluate(() => JSON.parse(localStorage.getItem('laplace-breaker-v1')).sessions['G1-C-3y'].actions.at(-1));
+    assert.deepEqual(savedAction, { kind: 'move', paths: ['left.1'] });
+    await press('undo');
+  }
   assert.deepEqual(errors, []);
   console.log('FO04, FO07 et SO03, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
 } finally {

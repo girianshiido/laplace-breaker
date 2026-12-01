@@ -416,6 +416,8 @@ function plain(e: Expr, n: Notation): string {
 }
 
 function pick(path: Path) {
+  const state = current();
+  if (state.domain === 'laplace') path = signedAddend(state.equation, path) ?? path;
   if (armed) {
     selected = [path];
     inspected = path;
@@ -447,6 +449,14 @@ function scalarOwner(equation: Equation, path: Path): Path | undefined {
   return wrapper.kind === 'I' && inner.kind === 'fraction' && !isC(scalar, 1) ? transform : undefined;
 }
 
+function signedAddend(equation: Equation, path: Path): Path | undefined {
+  const parent = parentOf(path);
+  const side = sideOf(path);
+  if (!parent || parentOf(parent) !== side || equation[side].kind !== 'sum') return undefined;
+  const term = at(equation, parent);
+  if (term.kind === 'product' && term.terms.length === 2 && isC(term.terms[0], -1) && term.terms[1].kind === 'q') return parent;
+}
+
 function gesture(paths: Path[], _board: HTMLElement, sign?: Path, spectralDelay?: Path): Grip<Action> {
   const grip: Grip<Action> = { path: paths[0] };
   if (!level || armed) return grip;
@@ -475,7 +485,9 @@ function gesture(paths: Path[], _board: HTMLElement, sign?: Path, spectralDelay?
     return { path: scope, plan: { action: { kind: 'split-at', paths: [sign] }, kind: 'split', block: scope,
       caption: 'Tire le signe vers le haut ou vers le bas pour scinder la transformée.', open: splitSign(node)[0] ? '−' : '+' } };
   }
-  for (const path of paths) {
+  for (const picked of paths) {
+    const signedTerm = state.domain === 'laplace' ? signedAddend(eq, picked) : undefined;
+    const path = signedTerm ?? picked;
     const node = at(eq, path);
     const parent = parentOf(path);
     const owner = scalarOwner(eq, path);
@@ -489,7 +501,7 @@ function gesture(paths: Path[], _board: HTMLElement, sign?: Path, spectralDelay?
     if (!operation) continue;
     const action: Action = { kind: operation, paths: [path] };
     try { apply(level, state, action); } catch { continue; }
-    return { path: operation === 'transfer-factor' ? path : grip.path, plan: { action, kind: 'cross', block: path, ...preview(path, operation === 'move' ? 0 : 1),
+    return { path: signedTerm ?? (operation === 'transfer-factor' ? path : grip.path), plan: { action, kind: 'cross', block: path, ...preview(path, operation === 'move' ? 0 : 1),
       open: math(node, n), crossed: operation === 'move' ? math(negative(node), n) : math(frac(C(1), node), n),
       caption: operation === 'move' ? 'Dépose le terme de l’autre côté du signe égal.' : 'Dépose le facteur dans l’autre membre pour diviser.' } };
   }
