@@ -10,15 +10,13 @@ export function bindDrag(root, resolve, select, commit, signal) {
             return false;
         const rect = active.board.getBoundingClientRect();
         if (plan.kind === 'extract') {
-            const bound = Array.from(active.board.querySelectorAll('[data-grip]'))
-                .find(node => pathOf(node) === plan.block)?.getBoundingClientRect();
+            const bound = active.bound;
             return !!bound && (event.clientX < bound.left - 4 || event.clientX > bound.right + 4 ||
                 event.clientY < bound.top - 6 || event.clientY > bound.bottom + 6);
         }
-        const equal = active.board.querySelector('.equal')?.getBoundingClientRect();
-        if (!equal || event.clientY < rect.top - 26 || event.clientY > rect.bottom + 26)
+        const middle = active.middle;
+        if (middle === undefined || event.clientY < rect.top - 26 || event.clientY > rect.bottom + 26)
             return false;
-        const middle = (equal.left + equal.right) / 2;
         return plan.block.startsWith('left') ? event.clientX > middle + 8 : event.clientX < middle - 8;
     }
     function clean() {
@@ -27,8 +25,14 @@ export function bindDrag(root, resolve, select, commit, signal) {
         clearTimeout(hand.timer);
         hand.board.classList.remove('dragging', 'drop-ready');
         hand.board.closest('.arena')?.querySelector('.drag-caption')?.replaceChildren();
-        if (hand.sensor.hasPointerCapture(hand.id))
-            hand.sensor.releasePointerCapture(hand.id);
+        hand.preview?.parentElement?.classList.remove('drag-source');
+        hand.preview?.remove();
+        if (hand.equal) {
+            hand.equal.textContent = '=';
+            hand.equal.setAttribute('aria-label', 'égale');
+        }
+        if (hand.board.hasPointerCapture(hand.id))
+            hand.board.releasePointerCapture(hand.id);
         ghost?.remove();
         ghost = undefined;
         hand = undefined;
@@ -41,9 +45,27 @@ export function bindDrag(root, resolve, select, commit, signal) {
         hand.board.classList.add('dragging');
         if (!hand.grip.plan)
             return;
+        const { plan } = hand.grip;
+        hand.bound = Array.from(hand.board.querySelectorAll('[data-grip]'))
+            .find(node => pathOf(node) === plan.block)?.getBoundingClientRect();
+        hand.equal = hand.board.querySelector('.equal') ?? undefined;
+        if (hand.equal) {
+            hand.middle = hand.equal.getBoundingClientRect().left + hand.equal.offsetWidth / 2;
+            hand.equal.textContent = '⋯';
+            hand.equal.setAttribute('aria-label', 'Égalité suspendue pendant le déplacement');
+        }
+        const source = hand.board.querySelectorAll('.side')[plan.side === 'left' ? 0 : 1];
+        if (source) {
+            hand.preview = document.createElement('span');
+            hand.preview.className = 'drag-preview';
+            hand.preview.setAttribute('aria-hidden', 'true');
+            hand.preview.innerHTML = plan.preview;
+            source.classList.add('drag-source');
+            source.append(hand.preview);
+        }
         const caption = hand.board.closest('.arena')?.querySelector('.drag-caption');
         if (caption)
-            caption.textContent = hand.grip.plan.caption;
+            caption.textContent = plan.caption;
         ghost = document.createElement('span');
         ghost.className = 'laplace-ghost';
         ghost.setAttribute('aria-hidden', 'true');
@@ -51,7 +73,7 @@ export function bindDrag(root, resolve, select, commit, signal) {
         ghost.style.transform = `translate3d(${hand.x - 12}px,${hand.y - 42}px,0)`;
         document.body.append(ghost);
         try {
-            hand.sensor.setPointerCapture(hand.id);
+            hand.board.setPointerCapture(hand.id);
         }
         catch { /* Window listeners also receive the gesture. */ }
     }
@@ -75,7 +97,7 @@ export function bindDrag(root, resolve, select, commit, signal) {
         const rootPath = sensor.dataset.value;
         if (!paths.includes(rootPath))
             paths.push(rootPath);
-        hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board), board, sensor,
+        hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board), board,
             started: false, moved: false, timer: window.setTimeout(start, holdDelay) };
     }, { signal });
     window.addEventListener('pointerdown', event => {

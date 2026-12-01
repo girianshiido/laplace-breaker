@@ -30,7 +30,7 @@ try {
   };
 
   const touch = engine === chromium ? await context.newCDPSession(page) : undefined;
-  async function gesture(locator, target, hold = false) {
+  async function gesture(locator, target, hold = false, inspect) {
     await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
     assert.ok(box);
@@ -38,13 +38,16 @@ try {
     const finish = target(start);
     if (touch) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1 }] });
-      if (hold) await new Promise(resolve => setTimeout(resolve, 390));
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finish, id: 1 }] });
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } else {
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
-      if (hold) await new Promise(resolve => setTimeout(resolve, 390));
+    }
+    if (hold) await new Promise(resolve => setTimeout(resolve, 390));
+    if (inspect) await inspect();
+    if (touch) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finish, id: 1 }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
       await page.mouse.move(finish.x, finish.y, { steps: 8 });
       await page.mouse.up();
     }
@@ -64,7 +67,23 @@ try {
     await local('simplify', 'left', '.side-controls');
     const equal = await page.locator('.arena .equal').boundingBox();
     assert.ok(equal);
-    await gesture(page.locator('.arena [data-grip="left.0"]'), p => ({ x: Math.round(equal.x + equal.width + 26), y: p.y }), true);
+    const factor = page.locator('.arena [data-grip="left.0"]');
+    const revision = () => page.evaluate(() => JSON.parse(localStorage.getItem('laplace-breaker-v1')).sessions[location.hash.slice(1)].actions.length);
+    const before = await revision();
+    const checkPreview = async () => {
+      assert.equal(await page.locator('.arena .equal').innerText(), '⋯');
+      assert.equal(await page.locator('.drag-preview').textContent(), 'Y(s)');
+      assert.equal(await factor.isVisible(), false);
+      assert.equal(await revision(), before);
+    };
+    await gesture(factor, p => ({ x: p.x, y: p.y - 12 }), true, checkPreview);
+    assert.equal(await page.locator('.arena .equal').innerText(), '=');
+    assert.equal(await factor.isVisible(), true);
+    assert.equal(await revision(), before);
+    await gesture(factor, p => ({ x: Math.round(equal.x + equal.width + 26), y: p.y }), true, checkPreview);
+    assert.equal(await page.locator('.drag-preview').count(), 0);
+    assert.equal(await page.locator('.arena .equal').innerText(), '=');
+
     assert.match(await page.locator('.arena .side').first().textContent(), /Y/);
     assert.match(await page.locator('.feedback').textContent(), /On divise/);
     await local('simplify', 'right');
@@ -81,7 +100,15 @@ try {
   await submit();
   await press('inverse');
   await local('linearity', 'right');
-  await local('scalar', 'right.0');
+  const inverseCoefficient = page.locator('.arena [data-grip="right.0.0.0"]');
+  await gesture(inverseCoefficient, p => ({ x: p.x, y: p.y - 78 }), true, async () => {
+    assert.equal(await page.locator('.arena .equal').innerText(), '⋯');
+    assert.equal(await page.locator('.laplace-ghost').textContent(), '2');
+    assert.match(await page.locator('.drag-preview').textContent(), /ℒ−1\(1s\)/);
+    assert.equal(await inverseCoefficient.isVisible(), false);
+  });
+  assert.match(await page.locator('.feedback').textContent(), /on sort le coefficient/);
+  assert.equal(await page.locator('.arena .equal').innerText(), '=');
   await pick('right.0');
   await local('identify', 'right.0.1', '.children');
   await page.locator('dialog [name=value]').fill('0');
@@ -195,6 +222,47 @@ try {
   assert.match(await page.locator('.feedback').textContent(), /sépare le terme/);
   await gesture(page.locator('.arena [data-grip="left.0.0.0"]'), p => ({ x: 4, y: p.y }));
   assert.match(await page.locator('.feedback').textContent(), /on sort le coefficient/);
+  await page.goto(url + '#SO03');
+  await page.getByRole('heading', { name: 'Oscillations libres', exact: true }).waitFor();
+  assert.match(await page.locator('#problem p').textContent(), /y′\(0\)=−2/);
+  await action('direct').press('Enter');
+  assert.equal(await page.locator('.game').getAttribute('data-domain'), 'laplace',
+    await page.locator('.feedback').textContent());
+  await local('linearity', 'left', '.side-controls');
+  await local('evaluate', 'right');
+  await local('evaluate', 'left.0');
+  await pick('left.1');
+  await local('substitute', 'left.1.2', '.children');
+  await pick('left.2');
+  await local('substitute', 'left.2.1', '.children');
+  await local('scalar', 'left.3');
+  await pick('left.3');
+  await local('evaluate', 'left.3.1', '.children');
+  await global('add', 's-2');
+  await local('simplify', 'left', '.side-controls');
+  await global('divide', 's^2+4');
+  await local('simplify', 'left', '.side-controls');
+  await local('center-numerator', 'right');
+  await press('inverse');
+  await local('linearity', 'right');
+  async function identifyWave(wave) {
+    await page.locator('dialog [name=wave]').selectOption(wave);
+    await page.locator('dialog [name=rate]').fill('0');
+    await page.locator('dialog [name=frequency]').fill('2');
+    await page.locator('dialog [name=amplitude]').fill('1');
+    await submit();
+  }
+  await local('identify', 'right.0');
+  await identifyWave('cos');
+  await pick('right.1');
+  await local('identify', 'right.1.1', '.children');
+  await identifyWave('sin');
+  await press('validate');
+  await page.getByRole('heading', { name: 'Solution vérifiée' }).waitFor();
+  await press('verification');
+  assert.match(await page.locator('dialog').textContent(), /y″/);
+  await page.getByRole('button', { name: 'Fermer' }).tap();
+
   await page.goto(url + '#FO01');
   await page.getByRole('heading', { name: 'Retour au calme', exact: true }).waitFor();
   await page.locator('#settings').press('Enter');
@@ -227,7 +295,7 @@ try {
   assert.equal(await page.locator('#install').isVisible(), false);
   assert.equal(await page.locator('#update').isVisible(), true);
   assert.deepEqual(errors, []);
-  console.log('FO04 et FO07, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
+  console.log('FO04, FO07 et SO03, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
 } finally {
   await browser.close();
 }

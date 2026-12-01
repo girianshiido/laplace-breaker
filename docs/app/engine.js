@@ -1,9 +1,10 @@
-import { firstDerivative, writtenSplit } from './construction.js';
-import { q, eq, zero, one, neg, plus, times, readQ, rf, rEq, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
-import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, initial, L, I, frac, pow, poleFactor, isC, affine, affineEq, affineExpr, independent, rfExpr, } from './expression.js';
+import { derivativeFormula, firstDerivative, writtenSplit } from './construction.js';
+import { q, eq, zero, one, neg, times, readQ, rf, rEq, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
+import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, E, trig, isDerivative, L, I, frac, pow, poleFactor, isC, affine, affineEq, affineExpr, independent, rfExpr, } from './expression.js';
 import { problem } from './content.js';
-import { timeTerms, collectTime, expressionForTime, derivativeOf } from './time.js';
-import { alone, commonDenominator, factorPoles, cancelFactor, inverseModel, fractionForWorkshop } from './fractions.js';
+import { timeTerms, collectTime, expressionForTime, derivativeOf, valueAtZero } from './time.js';
+import { alone, commonDenominator, factorPoles, cancelFactor, inverseModel, fractionForWorkshop, completeSquare, trigInverse, centerNumerator } from './fractions.js';
+import { decompositionTerms } from './decomposition.js';
 export { fractionForWorkshop, inverseModel } from './fractions.js';
 import { parseOperand } from './operand.js';
 export const initialState = (level) => ({ equation: problem(level), domain: 'time', exclusions: [] });
@@ -18,6 +19,7 @@ export const labels = {
     derive: 'Construire la formule de dérivation', 'split-written': 'Construire les éléments simples',
     'transfer-factor': 'Diviser par ce facteur', 'split-term': 'Séparer ce terme', 'expand-clean': 'Développer et calculer',
     validate: 'Vérifier la solution', swap: 'Échanger les membres',
+    'complete-square': 'Compléter le carré', 'center-numerator': 'Scinder le numérateur autour du centre',
     common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Simplifier par un facteur commun',
 };
 function proportional(left, right) {
@@ -49,7 +51,10 @@ function evaluate(e) {
         case 't': return frac(C(1), pow(S, 2));
         case 'exp': return frac(C(1), poleFactor(child.value));
         case 'y': return Y;
-        case 'derivative': return sum(product(S, Y), negative(initial));
+        case 'derivative':
+        case 'derivative2': return derivativeFormula(child.kind === 'derivative2');
+        case 'sin':
+        case 'cos': return frac(child.kind === 'sin' ? C(child.value) : S, sum(pow(S, 2), C(times(child.value, child.value))));
         default: throw Error('Utilise d’abord la linéarité ou extrais le coefficient constant.');
     }
 }
@@ -103,13 +108,10 @@ function factor(e, selection) {
     return sum(...e.terms.flatMap((term, i) => i === chosen[0].index ? [product(coefficient, Y)] : indexes.has(i) ? [] : [term]));
 }
 function split(e, level, values) {
-    const { value, factors } = fractionForWorkshop(e, level);
-    if (values.length !== factors.length)
+    const { value, slots, factors } = fractionForWorkshop(e, level);
+    if (values.length !== slots.length)
         throw Error('Renseigne tous les coefficients du gabarit.');
-    const result = sum(...factors.map((denominator, i) => {
-        const coefficient = readQ(values[i]);
-        return coefficient.n ? frac(C(coefficient), denominator) : C(0);
-    }));
+    const result = sum(...decompositionTerms(slots, factors, values.map(value => C(readQ(value)))));
     if (!rEq(value, alone(result)))
         throw Error('Les coefficients ne redonnent pas la fraction initiale. Vérifie le numérateur après mise au même dénominateur.');
     return result;
@@ -119,6 +121,26 @@ function identify(e, values) {
         throw Error('Sélectionne un bloc de transformée inverse.');
     if (isC(e.child, 0))
         return C(0);
+    let model;
+    try {
+        model = trigInverse(e.child);
+    }
+    catch { /* Pôle réel ou fraction à décomposer. */ }
+    if (model) {
+        if (model.cosine.n && model.sine.n)
+            throw Error('Scinde d’abord le numérateur autour du centre pour isoler les deux originaux.');
+        const wave = model.cosine.n ? 'cos' : 'sin';
+        if (values[0] !== wave)
+            throw Error('Un numérateur proportionnel à s−a donne un cosinus. Un numérateur constant donne un sinus.');
+        if (!eq(readQ(values[1] ?? ''), model.rate))
+            throw Error('Vérifie l’exposant de l’enveloppe exponentielle.');
+        if (!eq(readQ(values[2] ?? ''), model.frequency))
+            throw Error('La pulsation est la racine carrée de la constante sous le carré.');
+        const amplitude = model[wave === 'cos' ? 'cosine' : 'sine'];
+        if (!eq(readQ(values[3] ?? ''), amplitude))
+            throw Error('Vérifie l’amplitude. Pour le sinus, divise le numérateur par la pulsation.');
+        return product(C(amplitude), model.rate.n ? E(model.rate) : C(1), trig(wave, model.frequency));
+    }
     const { root, order } = inverseModel(e.child);
     const exponent = readQ(values[0] ?? '');
     if (!eq(exponent, root))
@@ -255,19 +277,21 @@ function numericProduct(e) {
 export function oracle(level, e) {
     const basis = timeTerms(e);
     const derivative = derivativeOf(basis);
-    const initialValue = basis.filter(term => term.degree === 0)
-        .reduce((acc, term) => plus(acc, term.coefficient), zero);
-    const forcing = timeTerms(problem(level).right);
+    const secondDerivative = level.second ? derivativeOf(derivative) : undefined;
+    const initialValue = valueAtZero(basis);
     const residual = collectTime([
-        ...derivative.map(term => ({ ...term, coefficient: times(q(level.a), term.coefficient) })),
+        ...(secondDerivative ?? derivative).map(term => ({ ...term, coefficient: times(q(level.a), term.coefficient) })),
+        ...(level.second ? derivative.map(term => ({ ...term, coefficient: times(q(level.second.damping), term.coefficient) })) : []),
         ...basis.map(term => ({ ...term, coefficient: times(q(level.b), term.coefficient) })),
-        ...forcing.map(term => ({ ...term, coefficient: neg(term.coefficient) })),
+        ...timeTerms(problem(level).right).map(term => ({ ...term, coefficient: neg(term.coefficient) })),
     ]);
     if (!eq(initialValue, q(level.initial)))
-        throw Error('La solution proposée ne satisfait pas la condition initiale.');
+        throw Error('La solution proposée ne satisfait pas y(0).');
+    if (level.second && !eq(valueAtZero(derivative), q(level.second.velocity)))
+        throw Error('La solution proposée ne satisfait pas y′(0).');
     if (residual.length)
         throw Error('Après dérivation et substitution, le premier membre ne redonne pas le second membre.');
-    return { basis, derivative, initialValue };
+    return { basis, derivative, secondDerivative, initialValue };
 }
 export function apply(level, state, action) {
     const { equation, domain } = state;
@@ -312,7 +336,7 @@ export function apply(level, state, action) {
     if (selection.length && action.kind !== 'factor')
         throw Error('Sélectionne un bloc unique pour cette opération.');
     const insideInverse = path.split('.').slice(0, -1).some((_, i, parts) => at(equation, parts.slice(0, i + 1).join('.')).kind === 'I');
-    if (['common', 'cancel-factor', 'factor-poles', 'split', 'split-written'].includes(action.kind) && domain !== 'laplace' && !insideInverse) {
+    if (['common', 'cancel-factor', 'factor-poles', 'split', 'split-written', 'complete-square', 'center-numerator'].includes(action.kind) && domain !== 'laplace' && !insideInverse) {
         throw Error('Sélectionne une expression algébrique du domaine de Laplace.');
     }
     let next;
@@ -327,15 +351,18 @@ export function apply(level, state, action) {
             next = evaluate(value);
             break;
         case 'derive': {
-            if (value.kind !== 'L' || value.child.kind !== 'derivative')
+            if (value.kind !== 'L' || !isDerivative(value.child))
                 throw Error('Sélectionne la transformée de la dérivée.');
-            next = firstDerivative(action.values?.[0] ?? '', action.variable ?? 's');
+            next = firstDerivative(action.values?.[0] ?? '', action.variable ?? 's', value.child.kind === 'derivative2');
             break;
         }
         case 'substitute': {
-            if (value.kind !== 'initial')
-                throw Error('Sélectionne le bloc de la condition initiale y(0).');
-            next = C(level.initial);
+            if (value.kind === 'initial')
+                next = C(level.initial);
+            else if (value.kind === 'initialSlope' && level.second)
+                next = C(level.second.velocity);
+            else
+                throw Error('Sélectionne une condition initiale donnée dans l’énoncé.');
             break;
         }
         case 'simplify': {
@@ -351,6 +378,12 @@ export function apply(level, state, action) {
             break;
         case 'expand-clean':
             next = numericProduct(expand(value));
+            break;
+        case 'complete-square':
+            next = completeSquare(value);
+            break;
+        case 'center-numerator':
+            next = centerNumerator(value);
             break;
         case 'common':
             next = commonDenominator(value);
@@ -385,7 +418,7 @@ export function apply(level, state, action) {
     }
     if (same(value, next))
         throw Error('Cette écriture est déjà sous cette forme.');
-    if (insideInverse || (domain === 'laplace' && !contains(value, 'L', 'initial'))) {
+    if (insideInverse || (domain === 'laplace' && !contains(value, 'L', 'initial', 'initialSlope'))) {
         proportional(affine(value), affine(next));
     }
     const updated = replace(equation, path, next);

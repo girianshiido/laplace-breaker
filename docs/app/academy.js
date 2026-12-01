@@ -12,6 +12,7 @@ export const lessons = {
     inverse: { objective: 'Reconnaître l’exposant et la puissance de t dans un original.', property: 'Le signe de a vient du facteur écrit avec une soustraction. Pour un pôle d’ordre m, la puissance de t est m−1 et son coefficient inclut 1/(m−1)!.' },
     algebra: { objective: 'Isoler l’inconnue transformée en conservant l’équivalence.', property: 'Une addition, soustraction, multiplication ou division licite s’applique aux deux membres. Un diviseur doit être non nul sur le domaine de calcul.' },
     fractions: { objective: 'Écrire une identité exacte entre une fraction et ses éléments simples.', property: 'La mise au même dénominateur donne une identité de numérateurs. Un pôle d’ordre m donne un terme pour chacune des puissances du facteur, de 1 à m.' },
+    order2: { objective: 'Résoudre une équation du second ordre et vérifier les deux conditions initiales.', property: 'La transformée de la dérivée seconde fait intervenir la position et la vitesse initiales. Après inversion, vérifie aussi la dérivée en zéro.' },
     order1: { objective: 'Enchaîner transformée, calculs algébriques, inversion et vérification.', property: 'Traite la donnée initiale, isole l’inconnue transformée, décompose si nécessaire, puis vérifie la solution dans l’équation en t.' },
 };
 const scalar = (label, name) => ({ label, name });
@@ -105,6 +106,7 @@ export function challengeFor(skill, n, round) {
                 },
             };
         }
-        case 'order1': return undefined;
+        case 'order1':
+        case 'order2': return undefined;
     }
 }

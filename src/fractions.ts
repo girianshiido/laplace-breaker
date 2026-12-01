@@ -1,6 +1,6 @@
-import { type Q, type Poly, type RF, one, q, eq, neg, over, rf, rEq, rMul, isZero, pEq, pMul, pDivide } from './exact.js';
+import { type Q, type Poly, type RF, zero, one, q, eq, neg, over, plus, times, rf, rEq, rMul, isZero, pEq, pEval, pMul, pDivide } from './exact.js';
 import { type Expr, C, Y, affine, independent, frac, polyExpr, poleFactor, pow, product, sum } from './expression.js';
-import { type Level, rate, forcingRate } from './content.js';
+import { type Level, characteristic, forcingRate } from './content.js';
 
 interface Pole { root: Q; order: number }
 export function alone(e: Expr): RF {
@@ -9,12 +9,39 @@ export function alone(e: Expr): RF {
   return value.b;
 }
 
+function squareRoot(value: Q): Q | undefined {
+  if (value.n < 0n) return;
+  const root = (n: bigint) => {
+    if (n < 2n) return n;
+    let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
+    while (true) {
+      const next = (x + n / x) / 2n;
+      if (next >= x) return x;
+      x = next;
+    }
+  };
+  const n = root(value.n), d = root(value.d);
+  if (n * n === value.n && d * d === value.d) return q(n, d);
+}
+
+function quadratic(p: Poly) {
+  if (p.length !== 3) return;
+  const rate = over(neg(p[1]), times(q(2), p[2]));
+  const square = plus(over(p[0], p[2]), neg(times(rate, rate)));
+  return { rate, square, leading: p[2] };
+}
+
 function linearFactors(p: Poly, level: Level): { poles: Pole[]; remainder: Poly } {
-  const candidates = [forcingRate(level), rate(level)];
+  const characteristicPoly = characteristic(level);
+  const model = quadratic(characteristicPoly);
+  const offset = model && squareRoot(neg(model.square));
+  const candidates = [forcingRate(level)];
+  if (model && offset) candidates.push(plus(model.rate, offset), plus(model.rate, neg(offset)));
+  if (!model) candidates.push(over(neg(characteristicPoly[0]), characteristicPoly[1]));
   let remainder = p;
   const poles: Pole[] = [];
   if (isZero(p)) return { poles, remainder };
-  for (const root of candidates.filter((root, index) => !index || !eq(root, candidates[0]))) {
+  for (const root of candidates) {
     const factor = [neg(root), one];
     let order = 0;
     while (remainder.length > 1) {
@@ -32,13 +59,52 @@ function linearFactors(p: Poly, level: Level): { poles: Pole[]; remainder: Poly 
   return { poles, remainder };
 }
 
+export interface Slot { denominator: Poly; order: number; numerator: 0 | 1 }
+
 export function fractionForWorkshop(expression: Expr, level: Level) {
   const value = alone(expression);
   if (value.n.length >= value.d.length || value.d.length < 3) throw Error('Choisis une fraction propre à décomposer, de dénominateur de degré au moins deux.');
   const { poles, remainder } = linearFactors(value.d, level);
-  if (remainder.length !== 1 || value.d.length > 4) throw Error('Le gabarit traite jusqu’à trois termes issus de pôles réels simples ou répétés.');
-  const slots = poles.flatMap(({ root, order }) => Array.from({ length: order }, (_, i) => ({ root, order: i + 1 })));
-  return { value, slots, factors: slots.map(({ root, order }) => pow(poleFactor(root), order)) };
+  const slots: Slot[] = poles.flatMap(({ root, order }) => Array.from({ length: order }, (_, i) => ({
+    denominator: [neg(root), one], order: i + 1, numerator: 0 as const,
+  })));
+  const block = quadratic(remainder);
+  if (block && block.square.n > 0n && squareRoot(block.square) && poles.length) {
+    slots.push({ denominator: remainder, order: 1, numerator: 1 }, { denominator: remainder, order: 1, numerator: 0 });
+  } else if (remainder.length !== 1) {
+    throw Error('Prépare un dénominateur à pôles réels ou combine un facteur linéaire et un quadratique irréductible. Un quadratique isolé se traite par complétion du carré.');
+  }
+  if (slots.length > 4 || slots.some(slot => slot.order > 3)) throw Error('L’atelier accepte jusqu’à quatre coefficients et des pôles réels d’ordre au plus trois.');
+  return { value, slots, factors: slots.map(({ denominator, order }) => pow(polyExpr(denominator), order)) };
+}
+
+export function completeSquare(e: Expr): Expr {
+  if (e.kind === 'fraction') return frac(e.top, completeSquare(e.bottom));
+  const value = alone(e);
+  const model = value.d.length === 1 && quadratic(value.n);
+  if (!model) throw Error('Sélectionne un polynôme du second degré ou le dénominateur d’une fraction.');
+  return product(C(model.leading), sum(pow(poleFactor(model.rate), 2), C(model.square)));
+}
+
+export function trigInverse(e: Expr) {
+  if (e.kind !== 'fraction') throw Error('Sélectionne une fraction.');
+  const value = alone(e);
+  const model = quadratic(value.d);
+  const frequency = model && squareRoot(model.square);
+  if (!model || !frequency?.n || value.n.length > 2) throw Error('Ce bloc ne correspond pas à un sinus ou à un cosinus amorti.');
+  const cosine = value.n[1] ?? zero;
+  const sine = over(pEval(value.n, model.rate), frequency);
+  return { rate: model.rate, frequency, cosine, sine };
+}
+
+export function centerNumerator(e: Expr): Expr {
+  if (e.kind !== 'fraction') throw Error('Sélectionne une fraction.');
+  const model = trigInverse(e);
+  if (!model.cosine.n || !model.sine.n) throw Error('Le numérateur correspond déjà à un seul original trigonométrique.');
+  const value = alone(e);
+  const bottom = completeSquare(polyExpr(value.d));
+  return sum(frac(product(C(model.cosine), poleFactor(model.rate)), bottom),
+    frac(C(times(model.sine, model.frequency)), bottom));
 }
 
 export function inverseModel(e: Expr): Pole {

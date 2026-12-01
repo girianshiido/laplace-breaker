@@ -1,9 +1,9 @@
-import { one, q, plus, times, str, zero } from './exact.js';
-import { C, E, T, pow, product, sum } from './expression.js';
+import { one, q, plus, times, neg, str, zero } from './exact.js';
+import { C, E, T, trig, pow, product, sum } from './expression.js';
 export function collectTime(terms) {
     const values = new Map();
     for (const term of terms) {
-        const key = term.degree + ':' + str(term.rate);
+        const key = [term.degree, str(term.rate), term.wave, term.frequency && str(term.frequency)].join(':');
         const coefficient = plus(values.get(key)?.coefficient ?? zero, term.coefficient);
         values.set(key, { ...term, coefficient });
     }
@@ -14,13 +14,19 @@ function multiply(a, b) {
         const degree = x.degree + y.degree;
         if (degree > 16)
             throw Error('Le degré de la partie polynomiale est trop élevé.');
-        return { rate: plus(x.rate, y.rate), degree, coefficient: times(x.coefficient, y.coefficient) };
+        if (x.wave && y.wave)
+            throw Error('Les produits de deux fonctions trigonométriques ne sont pas utilisés ici.');
+        const wave = x.wave ? x : y;
+        return { rate: plus(x.rate, y.rate), degree, coefficient: times(x.coefficient, y.coefficient),
+            wave: wave.wave, frequency: wave.frequency };
     })));
 }
 export function timeTerms(e) {
     switch (e.kind) {
         case 'q': return collectTime([{ rate: zero, degree: 0, coefficient: e.value }]);
         case 'exp': return [{ rate: e.value, degree: 0, coefficient: one }];
+        case 'sin':
+        case 'cos': return [{ rate: zero, degree: 0, coefficient: one, wave: e.kind, frequency: e.value }];
         case 't': return [{ rate: zero, degree: 1, coefficient: one }];
         case 'sum': return collectTime(e.terms.flatMap(timeTerms));
         case 'product': return e.terms.map(timeTerms).reduce(multiply);
@@ -32,14 +38,24 @@ export function timeTerms(e) {
     }
 }
 export function expressionForTime(basis) {
-    return sum(...basis.map(({ degree, rate, coefficient }) => product(C(coefficient), degree ? pow(T, degree) : C(1), rate.n ? E(rate) : C(1))));
+    return sum(...basis.map(({ degree, rate, coefficient, wave, frequency }) => product(C(coefficient), degree ? pow(T, degree) : C(1), rate.n ? E(rate) : C(1), wave && frequency ? trig(wave, frequency) : C(1))));
 }
 export function derivativeOf(basis) {
     return collectTime(basis.flatMap(term => {
-        const exponentialPart = { ...term, coefficient: times(term.coefficient, term.rate) };
-        return term.degree ? [
-            { ...term, degree: term.degree - 1, coefficient: times(term.coefficient, q(term.degree)) },
-            exponentialPart,
-        ] : [exponentialPart];
+        const parts = [{ ...term, coefficient: times(term.coefficient, term.rate) }];
+        if (term.degree)
+            parts.push({
+                ...term, degree: term.degree - 1, coefficient: times(term.coefficient, q(term.degree)),
+            });
+        if (term.wave && term.frequency)
+            parts.push({
+                ...term, wave: term.wave === 'sin' ? 'cos' : 'sin',
+                coefficient: times(term.coefficient, term.wave === 'sin' ? term.frequency : neg(term.frequency)),
+            });
+        return parts;
     }));
+}
+export function valueAtZero(basis) {
+    return basis.filter(term => term.degree === 0 && term.wave !== 'sin')
+        .reduce((acc, term) => plus(acc, term.coefficient), zero);
 }
