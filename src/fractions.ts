@@ -1,4 +1,4 @@
-import { type Q, type Poly, type RF, zero, one, q, eq, neg, over, plus, times, rf, rEq, rMul, isZero, pEq, pEval, pMul, pDivide } from './exact.js';
+import { type Q, type Poly, type RF, zero, one, q, eq, neg, over, plus, times, rf, rEq, rMul, isZero, pEq, pEval, pMul, pScale, pDivide } from './exact.js';
 import { type Expr, C, Y, affine, independent, frac, polyExpr, poleFactor, pow, product, sum } from './expression.js';
 import { type Level, characteristic, forcingRate } from './content.js';
 
@@ -29,6 +29,15 @@ function quadratic(p: Poly) {
   const rate = over(neg(p[1]), times(q(2), p[2]));
   const square = plus(over(p[0], p[2]), neg(times(rate, rate)));
   return { rate, square, leading: p[2] };
+}
+
+function squaredQuadratic(p: Poly): Poly | undefined {
+  if (p.length !== 5) return;
+  const leading = p[4];
+  const linear = over(p[3], times(q(2), leading));
+  const constant = over(plus(over(p[2], leading), neg(times(linear, linear))), q(2));
+  const base = [constant, linear, one];
+  if (pEq(pScale(pMul(base, base), leading), p)) return base;
 }
 
 function rationalRoots(p: Poly): Q[] {
@@ -92,20 +101,27 @@ export function fractionForWorkshop(expression: Expr, level?: Level) {
 export function completeSquare(e: Expr): Expr {
   if (e.kind === 'fraction') return frac(e.top, completeSquare(e.bottom));
   const value = alone(e);
-  const model = value.d.length === 1 && quadratic(value.n);
-  if (!model) throw Error('Sélectionne un polynôme du second degré ou le dénominateur d’une fraction.');
-  return product(C(model.leading), sum(pow(poleFactor(model.rate), 2), C(model.square)));
+  const repeated = squaredQuadratic(value.n);
+  const model = value.d.length === 1 && quadratic(repeated ?? value.n);
+  if (!model) throw Error('Sélectionne un polynôme du second degré, un carré de trinôme ou la fraction qui le contient.');
+  const centered = sum(pow(poleFactor(model.rate), 2), C(model.square));
+  return repeated ? product(C(value.n[4]), pow(centered, 2)) : product(C(model.leading), centered);
 }
 
 export function trigInverse(e: Expr) {
   if (e.kind !== 'fraction') throw Error('Sélectionne une fraction.');
   const value = alone(e);
-  const model = quadratic(value.d);
+  const repeated = squaredQuadratic(value.d);
+  const model = quadratic(repeated ?? value.d);
   const frequency = model && squareRoot(model.square);
-  if (!model || !frequency?.n || value.n.length > 2) throw Error('Ce bloc ne correspond pas à un sinus ou à un cosinus amorti.');
-  const cosine = value.n[1] ?? zero;
-  const sine = over(pEval(value.n, model.rate), frequency);
-  return { rate: model.rate, frequency, cosine, sine };
+  if (!model || !frequency?.n || value.n.length > 2) throw Error('Ce bloc ne correspond pas à une des formes trigonométriques du formulaire.');
+  const linear = value.n[1] ?? zero;
+  const atCenter = pEval(value.n, model.rate);
+  if (repeated) {
+    if (!linear.n || atCenter.n) throw Error('Pour reconnaître t·sin(ωt), le numérateur doit être proportionnel à la variable de Laplace décalée.');
+    return { rate: model.rate, frequency, cosine: zero, sine: over(linear, times(q(2), frequency)), degree: 1 as const };
+  }
+  return { rate: model.rate, frequency, cosine: linear, sine: over(atCenter, frequency), degree: 0 as const };
 }
 
 export function centerNumerator(e: Expr): Expr {

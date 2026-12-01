@@ -288,6 +288,37 @@ try {
   assert.match(await page.locator('dialog').textContent(), /y″/);
   await page.getByRole('button', { name: 'Fermer' }).tap();
 
+  await page.goto(url + '#SO08');
+  await page.getByRole('heading', { name: 'Résonance trigonométrique', exact: true }).waitFor();
+  await action('direct').press('Enter');
+  await local('linearity', 'left', '.side-controls');
+  await local('evaluate', 'right');
+  await local('evaluate', 'left.0');
+  await pick('left.1');
+  await local('substitute', 'left.1.2', '.children');
+  await pick('left.2');
+  await local('substitute', 'left.2.1', '.children');
+  await local('scalar', 'left.3');
+  await pick('left.3');
+  await local('evaluate', 'left.3.1', '.children');
+  await global('divide', 's^2+4');
+  await local('simplify', 'left', '.side-controls');
+  await local('simplify', 'right', '.side-controls');
+  await local('complete-square', 'right', '.side-controls');
+  await press('inverse');
+  await local('identify', 'right', '.side-controls');
+  await page.locator('dialog [name=wave]').selectOption('sin');
+  await page.locator('dialog [name=rate]').fill('0');
+  await page.locator('dialog [name=frequency]').fill('2');
+  await page.locator('dialog [name=amplitude]').fill('1/4');
+  await page.locator('dialog [name=degree]').fill('0');
+  await submit();
+  assert.match(await page.locator('dialog [role=alert]').innerText(), /degré/);
+  await page.locator('dialog [name=degree]').fill('1');
+  await submit();
+  await press('validate');
+  await page.getByRole('heading', { name: 'Solution vérifiée' }).waitFor();
+
   await page.goto(url + '#FO01');
   await page.getByRole('heading', { name: 'Retour au calme', exact: true }).waitFor();
   await page.locator('#settings').press('Enter');
@@ -435,7 +466,7 @@ try {
   await page.goto(url + '#campaign');
   await page.getByRole('link', { name: 'Calculer des transformées' }).tap();
   await page.getByRole('heading', { name: 'Calculer des transformées' }).waitFor();
-  assert.equal(await page.locator('.training-formulas li').count(), 11);
+  assert.equal(await page.locator('.training-formulas li').count(), 12);
   const answer = page.locator('.training-grid [name=answer]');
   const check = () => page.locator('.training-grid form button[type=submit]').tap();
   await answer.fill('1/s');
@@ -493,11 +524,16 @@ try {
   await verifyBlock();
   await page.getByText('Calcul terminé.', { exact: false }).waitFor();
 
+  await page.locator('[data-action="transform-index"][data-value="17"]').tap();
+  await answer.fill('t*sin(3t)');
+  await check();
+  await page.getByText('Expression vérifiée.', { exact: false }).waitFor();
+
   await page.goto(url + '#AP01');
   await page.getByRole('heading', { name: 'Circuit RC sous rampe', exact: true }).waitFor();
   assert.match(await page.locator('#problem p').first().innerText(), /condensateur/);
   assert.deepEqual(errors, []);
-  console.log('FO04, FO07 et SO03, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
+  console.log('FO04, FO07, SO03 et SO08, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
 } finally {
   await browser.close();
 }

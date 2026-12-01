@@ -653,6 +653,40 @@ for (const id of ['FO09', 'FO10', 'SO09', 'BDL', 'BAP']) {
   });
 }
 
+test('SO08 · reconnaît le carré du quadratique puis vérifie la résonance', async () => {
+  const { trig } = await import('../docs/app/expression.js');
+  const level = findLevel('SO08');
+  const { run, state } = transformToCoefficient(level);
+  const expanded = state().equation.right;
+  const spectral = parseOperand('s/(s^2+4)^2', 's');
+  assert.deepEqual(affine(expanded), affine(spectral));
+  run(operations('complete-square', 'right'));
+  assert.equal(serialize(state().equation.right), serialize(spectral));
+  run({ kind: 'inverse' });
+  assert.throws(() => run(operations('identify', 'right', ['cos', '0', '2', '1/4', '1'])), /sinus/);
+  assert.throws(() => run(operations('identify', 'right', ['sin', '0', '2', '1/2', '1'])), /deux fois/);
+  assert.throws(() => run(operations('identify', 'right', ['sin', '0', '2', '1/4', '0'])), /degré/);
+  run(operations('identify', 'right', ['sin', '0', '2', '1/4', '1']));
+  const expected = product(C(q(1, 4)), T, trig('sin', q(2)));
+  assert.equal(serialize(state().equation.right), serialize(expected));
+  run({ kind: 'validate' });
+  assert.equal(state().domain, 'complete');
+  assert.throws(() => oracle(level, product(C(q(1, 2)), T, trig('sin', q(2)))), /second membre/);
+});
+
+test('Sinus multiplié par t · reconnaît le carré développé avec amortissement et rejette un faux carré', async () => {
+  const { trigInverse } = await import('../docs/app/fractions.js');
+  const { laplaceOf } = await import('../docs/app/training-workshop.js');
+  const { spectrumEqual } = await import('../docs/app/spectrum.js');
+  const equivalent = parseOperand('-6(s+1)/(s^4+4s^3+24s^2+40s+100)', 's');
+  const time = parseOperand('-t*exp(-t)*sin(3t)', 't');
+  const model = trigInverse(equivalent);
+  assert.deepEqual([model.degree, str(model.rate), str(model.frequency), str(model.sine)], [1, '-1', '3', '-1']);
+  assert.ok(spectrumEqual(laplaceOf(time), equivalent));
+  assert.throws(() => trigInverse(parseOperand('s/(s^4+8s^2+15)', 's')), /trigonométrique/);
+  assert.throws(() => trigInverse(parseOperand('1/(s^2+4)^2', 's')), /proportionnel/);
+});
+
 test('Une discontinuité de y ou, au second ordre, de y′ invalide le raccordement', async () => {
   const { delay, trig } = await import('../docs/app/expression.js');
   const first = findLevel('FO09');
@@ -667,10 +701,10 @@ test('Transformées directes et inverses · chaque exercice accepte une réponse
   const notation = { variable: 's', causal: false };
   const direct = ['3/s', '2/s^2', '1/(s+3)', '(3s-2)/s^2', '1/(s+2)^2',
     '3/(s^2+9)', '2s/(s^2+4)', '(s+1)/(s^2+2s+5)', '2/s^3', '3/(2*(s+1))-1/(2*(s+3))', '(s+3)/(s^2+2s+5)', 'exp(-2s)/s', 'exp(-s)/s^2', '(exp(-s)-exp(-3s))/s',
-    '(2s+3)/((s+1)*(s+2))', '1/(s*(s+2)^2)', '(2s^2+s-1)/((s+2)*(s^2+1))'];
+    '(2s+3)/((s+1)*(s+2))', '1/(s*(s+2)^2)', '(2s^2+s-1)/((s+2)*(s^2+1))', '6s/(s^2+9)^2'];
   const inverse = ['3U(t)', '2t', 'e^{-3t}', '3-2t', 'exp(-2t)t', '-sin(-3t)', '4cos(2t)/2',
     'exp(-t)cos(2t)', 't^2', '3/2exp(-t)-1/2exp(-3t)', 'exp(-t)*(cos(2t)+sin(2t))', 'U(t-2)', '(t-1)U(t-1)', 'U(t-1)-U(t-3)',
-    'exp(-t)+exp(-2t)', '1/4-exp(-2t)/4-t*exp(-2t)/2', 'exp(-2t)+cos(t)-sin(t)'];
+    'exp(-t)+exp(-2t)', '1/4-exp(-2t)/4-t*exp(-2t)/2', 'exp(-2t)+cos(t)-sin(t)', 't*sin(3t)'];
   assert.equal(direct.length, trainingCount);
   direct.forEach((answer, i) => verifyTransform('direct', i, answer.replaceAll('s', 'p'), { ...notation, variable: 'p' }));
   inverse.forEach((answer, i) => verifyTransform('inverse', i, answer, notation));

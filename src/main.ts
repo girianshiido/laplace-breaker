@@ -3,7 +3,7 @@ import {
   transformWorkshopDone, rewriteTransformWorkshop, undoTransformWorkshop, applyWorkshopDecomposition, workshopDecomposition,
 } from './training-workshop.js';
 import { type Direction, transformTraining, trainingCount, trainingQuestion, verifyTransform } from './training.js';
-import { containsDelay, spectralConstant, hasSpectralOffset } from './spectrum.js';
+import { containsDelay, spectralConstant, hasSpectralOffset, timeSineSpectrum } from './spectrum.js';
 import { startDecomposition } from './decomposition.js';
 import { mountWorkshop } from './workshop.js';
 import { bindDrag, type Grip } from './drag.js';
@@ -586,7 +586,7 @@ function useRule(rule: Local) {
       const trigonometric = trigonometricModel(node.child);
       if (trigonometric) {
         if (trigonometric.cosine.n && trigonometric.sine.n) throw Error('Sélectionne la fraction et scinde le numérateur autour du centre.');
-        identifyTrigonometric(node, paths);
+        identifyTrigonometric(node, paths, trigonometric.degree);
         return;
       }
       const repeated = inverseModel(node.child).order > 1;
@@ -607,15 +607,19 @@ function useRule(rule: Local) {
   } catch (error) { report(error, false, practiced(rule, node)); }
 }
 
-function identifyTrigonometric(node: Expr, paths: Path[]) {
+function identifyTrigonometric(node: Expr, paths: Path[], degree: 0 | 1) {
+  const prompt = degree
+    ? 'Identifie la fonction trigonométrique, la puissance de t, le coefficient multiplicatif et l’exposant de l’enveloppe exponentielle.'
+    : 'Identifie l’original sous la forme d’un sinus ou d’un cosinus, avec son amplitude et son enveloppe exponentielle.';
   open(labels.identify, `<div class="equation-readout">${math(node, notation())}</div>
-    <p>Identifie l’original sous la forme d’un sinus ou d’un cosinus, avec son amplitude et son enveloppe exponentielle.</p>
+    <p>${prompt}</p>
     <form><label class="field">Fonction
       <select name="wave" required><option value="">Choisir</option><option value="sin">Sinus</option><option value="cos">Cosinus</option></select>
     </label>
     <label class="field">Exposant a dans eᵃᵗ <input class="math-field" name="rate" maxlength="40" autocomplete="off" required></label>
     <label class="field">Pulsation ω <input class="math-field" name="frequency" maxlength="40" autocomplete="off" required></label>
-    <label class="field">Amplitude <input class="math-field" name="amplitude" maxlength="40" autocomplete="off" required></label>
+    <label class="field">${degree ? 'Coefficient multiplicatif' : 'Amplitude'} <input class="math-field" name="amplitude" maxlength="40" autocomplete="off" required></label>
+    ${degree ? '<label class="field">Degré de la puissance de t <input name="degree" inputmode="numeric" maxlength="2" autocomplete="off" required></label>' : ''}
     ${keys(['−', '/'])}<p class="dialog-error" role="alert"></p><button class="primary">Identifier</button></form>`);
   bindMathKeys();
   body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
@@ -726,6 +730,9 @@ function formula(group: FormulaGroup = 'usual') {
     ['rules', 'Dérivée première', equationHTML({ left: L(derivative), right: derivativeFormula() }, n, 'laplace'), 'La valeur initiale est prise à droite.'],
     ['rules', 'Dérivée seconde', equationHTML({ left: L(derivative2), right: derivativeFormula(true) }, n, 'laplace'), 'La position initiale est multipliée par la variable de Laplace. La vitesse initiale se soustrait directement.'],
     ...trigFormulas(n),
+    ['inverse', 'Sinus multiplié par le temps',
+      equationHTML({ left: L(product(T, trig('sin', q(2)))), right: timeSineSpectrum(q(2)) }, n, 'laplace'),
+      `Pour la pulsation ω, le numérateur est 2ω${v} et le dénominateur est (${v}² + ω²)². Avec eᵃᵗ, remplace ${v} par ${v} − a. La formule s’obtient en dérivant la transformée du sinus par rapport à ${v} et en prenant l’opposé.`],
     ['inverse', 'Translation temporelle', equationHTML({
       left: I(delay('delayS', q(2), frac(C(1), poleFactor(q(-1))))),
       right: delay('delayT', q(2), E(q(-1))),
@@ -967,9 +974,10 @@ function trigonometricModel(e: Expr) {
 }
 
 function needsSquare(e: Expr) {
-  return e.kind === 'fraction' && e.bottom.kind === 'sum'
-    && !e.bottom.terms.some(term => term.kind === 'power' && term.child.kind === 'sum')
-    && Boolean(trigonometricModel(e)?.rate.n);
+  if (e.kind !== 'fraction' || e.bottom.kind !== 'sum'
+    || e.bottom.terms.some(term => term.kind === 'power' && term.child.kind === 'sum')) return false;
+  const model = trigonometricModel(e);
+  return Boolean(model && (model.degree || model.rate.n));
 }
 
 function hint(manual = true) {
@@ -1003,7 +1011,9 @@ function hint(manual = true) {
     } else if (equation.left.kind === 'Y') {
       if (needsSquare(equation.right)) {
         path = 'right';
-        text = 'Complète le carré au dénominateur pour faire apparaître l’amortissement et la pulsation.';
+        text = trigonometricModel(equation.right)?.degree
+          ? 'Reconnais au dénominateur le carré d’un trinôme qui contient la pulsation.'
+          : 'Complète le carré au dénominateur pour faire apparaître l’amortissement et la pulsation.';
         detail = 'Sélectionne la fraction, puis choisis Compléter le carré.';
       } else if (terms(equation.right).every(readyToInvert)) {
         text = 'Applique la transformée inverse aux deux membres.';
@@ -1053,7 +1063,10 @@ function hint(manual = true) {
         detail = 'Sélectionne la fraction à l’intérieur de la transformée inverse, puis Compléter le carré.';
       } else if (trigonometricModel(expr)) {
         const model = trigonometricModel(expr)!;
-        if (model.cosine.n && model.sine.n) {
+        if (model.degree) {
+          text = 'Un carré du facteur quadratique et un numérateur proportionnel à la variable décalée indiquent un sinus multiplié par t.';
+          detail = 'Sélectionne la transformée inverse, puis Identifier l’original. Le coefficient s’obtient en divisant par deux fois la pulsation.';
+        } else if (model.cosine.n && model.sine.n) {
           path = `${pending[0]}.0`;
           text = 'Scinde le numérateur en un terme proportionnel à la variable décalée et un terme constant.';
           detail = 'Sélectionne la fraction, puis Scinder le numérateur autour du centre.';

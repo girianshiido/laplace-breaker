@@ -1,7 +1,7 @@
-import { type Q, eq, zero, plus, str, isZero, rDiv } from './exact.js';
+import { type Q, eq, zero, one, q, plus, times, str, isZero, rDiv } from './exact.js';
 import {
   type Affine, type Expr, affine, affineAdd, affineMul, affineEq, affineExpr,
-  contains, delay, independent, sum, negative, splitSign,
+  C, contains, delay, frac, independent, poleFactor, pow, product, sum, negative, splitSign,
 } from './expression.js';
 
 interface Band { shift: Q; value: Affine }
@@ -52,3 +52,9 @@ export const spectrumExpr = (e: Expr) => sum(...spectrum(e).map(({ shift, value 
 export const spectralConstant = (e: Expr) => spectrum(e).every(({ value }) => independent(value));
 export const hasSpectralOffset = (e: Expr) => spectrum(e).some(({ value }) => !isZero(value.b.n));
 export const containsDelay = (e: Expr) => contains(e, 'delayS');
+
+export function timeSineSpectrum(frequency: Q, rate = zero, coefficient = one): Expr {
+  const variable = poleFactor(rate);
+  const quadratic = sum(pow(variable, 2), C(times(frequency, frequency)));
+  return frac(product(C(times(times(q(2), frequency), coefficient)), variable), pow(quadratic, 2));
+}

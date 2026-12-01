@@ -1,5 +1,5 @@
-import { eq, zero, plus, str, isZero, rDiv } from './exact.js';
-import { affine, affineAdd, affineMul, affineEq, affineExpr, contains, delay, independent, sum, negative, splitSign, } from './expression.js';
+import { eq, zero, one, q, plus, times, str, isZero, rDiv } from './exact.js';
+import { affine, affineAdd, affineMul, affineEq, affineExpr, C, contains, delay, frac, independent, poleFactor, pow, product, sum, negative, splitSign, } from './expression.js';
 function collect(bands) {
     const values = new Map();
     for (const band of bands) {
@@ -47,3 +47,8 @@ export const spectrumExpr = (e) => sum(...spectrum(e).map(({ shift, value }) => 
 export const spectralConstant = (e) => spectrum(e).every(({ value }) => independent(value));
 export const hasSpectralOffset = (e) => spectrum(e).some(({ value }) => !isZero(value.b.n));
 export const containsDelay = (e) => contains(e, 'delayS');
+export function timeSineSpectrum(frequency, rate = zero, coefficient = one) {
+    const variable = poleFactor(rate);
+    const quadratic = sum(pow(variable, 2), C(times(frequency, frequency)));
+    return frac(product(C(times(times(q(2), frequency), coefficient)), variable), pow(quadratic, 2));
+}

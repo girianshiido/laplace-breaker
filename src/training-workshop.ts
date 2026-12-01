@@ -3,7 +3,7 @@ import { centerNumerator } from './fractions.js';
 import { q, times, readQ } from './exact.js';
 import { type Expr, type Path, C, S, I, children, delay, frac, poleFactor, pow, product, replace, sum } from './expression.js';
 import { extract, linearity } from './engine.js';
-import { spectrumEqual, spectralConstant } from './spectrum.js';
+import { spectrumEqual, spectralConstant, timeSineSpectrum } from './spectrum.js';
 import { parseOperand } from './operand.js';
 import { escape, math, type Notation } from './render.js';
 import { timeTerms } from './time.js';
@@ -88,7 +88,8 @@ export function laplaceOf(e: Expr) {
     const shifted = (body: Expr) => term.shift?.n ? delay('delayS', term.shift, body) : body;
     const variable = poleFactor(term.rate);
     if (term.wave && term.frequency) {
-      if (term.degree) throw Error('Ce calcul avec un polynôme et une oscillation dépasse le formulaire de cet atelier.');
+      if (term.wave === 'sin' && term.degree === 1) return shifted(timeSineSpectrum(term.frequency, term.rate, term.coefficient));
+      if (term.degree) throw Error('Pour un produit avec une oscillation, cet atelier utilise la formule du sinus multiplié par t.');
       return shifted(frac(product(C(term.coefficient), term.wave === 'sin' ? C(term.frequency) : variable),
         sum(pow(variable, 2), C(times(term.frequency, term.frequency)))));
     }
