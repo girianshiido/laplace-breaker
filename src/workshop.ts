@@ -48,11 +48,11 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
     return `<button type="button" data-work="${kind}"${primary ? ' class="primary"' : ''}${disabled ? ' disabled' : ''}>${escape(label)}</button>`;
   }
   function clickable(path: Path, node: Expr): boolean {
-    if (!path.startsWith('right')) return false;
-    const eq = current().decomposition.equation;
+    const right = current().decomposition.equation.right;
     const parent = parentOf(path);
-    if (!parent) return false;
-    return at(eq, parent).kind === 'sum' || node.kind === 'product' && path === 'right.0';
+    if (right.kind === 'sum') return parent === 'right';
+    if (right.kind !== 'fraction') return false;
+    return right.top.kind === 'sum' ? parent === 'right.0' : path === 'right.0' && node.kind === 'product';
   }
   function algebraChoices() {
     const eq = current().decomposition.equation;
