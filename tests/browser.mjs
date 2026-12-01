@@ -98,6 +98,14 @@ try {
   assert.match(await page.locator('dialog .dialog-error').innerText(), /ne redonnent pas/);
   await page.locator('dialog [name=b]').fill('-1');
   await submit();
+  const minus = page.locator('.arena .side').last().locator('.operator-sign');
+  assert.equal(await minus.innerText(), '−');
+  const midpoint = await page.locator('.arena .side').last().evaluate(side => {
+    const [left, right] = Array.from(side.querySelectorAll('mfrac'), node => node.getBoundingClientRect());
+    const sign = side.querySelector('.operator-sign').getBoundingClientRect();
+    return Math.abs((sign.left + sign.right - left.right - right.left) / 2);
+  });
+  assert.ok(midpoint <= 1, `Le signe moins est décalé de ${midpoint} px.`);
   await press('inverse');
   await local('linearity', 'right');
   const inverseCoefficient = page.locator('.arena [data-grip="right.0.0.0"]');
@@ -215,11 +223,16 @@ try {
 
   await page.goto(url + '#FO03');
   await press('direct');
-  const block = page.locator('.arena [data-grip="left"]');
-  const bound = await block.boundingBox();
-  assert.ok(bound);
-  await gesture(page.locator('.arena [data-grip="left.0.0"]'), p => ({ x: Math.round(bound.x + bound.width + 12), y: p.y }));
-  assert.match(await page.locator('.feedback').textContent(), /sépare le terme/);
+  const plus = page.locator('.arena [data-sum-grip="left.0.1"]');
+  await gesture(plus, p => ({ x: p.x + 30, y: p.y }), true, async () => {
+    assert.equal(await page.locator('.laplace-ghost').textContent(), '+');
+    assert.equal(await plus.isVisible(), false);
+    assert.equal(await page.locator('.arena .equal').innerText(), '⋯');
+  });
+  assert.equal(await plus.isVisible(), true);
+  assert.equal(await page.locator('.arena .equal').innerText(), '=');
+  await gesture(plus, p => ({ x: p.x, y: p.y - 60 }));
+  assert.match(await page.locator('.feedback').textContent(), /scinde la transformée/);
   await gesture(page.locator('.arena [data-grip="left.0.0.0"]'), p => ({ x: 4, y: p.y }));
   assert.match(await page.locator('.feedback').textContent(), /on sort le coefficient/);
   await page.goto(url + '#SO03');
@@ -294,6 +307,14 @@ try {
   await page.reload({ waitUntil: 'domcontentloaded' });
   assert.equal(await page.locator('#install').isVisible(), false);
   assert.equal(await page.locator('#update').isVisible(), true);
+  await page.goto(url + '#campaign');
+  await page.getByRole('heading', { name: 'Les oscillations', exact: true }).waitFor();
+  assert.equal(await page.locator('.campaign-section').count(), 4);
+  assert.equal(await page.locator('.boss-card').count(), 4);
+  assert.equal(await page.locator('[data-action="level"][data-value="FO04"].level-card .stars').getAttribute('aria-label'), '3 sur 3 étoiles');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.locator('.boss-card[data-value="BFA"]').tap();
+  await page.getByRole('heading', { name: 'Excitation et régime libre', exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('FO04, FO07 et SO03, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
 } finally {

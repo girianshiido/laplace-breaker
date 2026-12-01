@@ -83,7 +83,7 @@ export function playMath(e: Expr, n: Notation, path: Path, options: PlayOptions 
     const pressed = options.selected?.includes(id) ?? false;
     return `<mrow data-grip="${id}"${options.keyboard ? ` tabindex="0" role="button" aria-pressed="${pressed}"` : ''} class="math-grip${pressed ? ' grip-selected' : ''}">${content}</mrow>`;
   }
-  function draw(node: Expr, id: Path, unsigned = false, causal = false): string {
+  function draw(node: Expr, id: Path, unsigned = false, causal = false, splitSigns = false): string {
     const child = (value: Expr, i: number, abs = false, cs = false) => draw(value, `${id}.${i}`, abs, cs);
     let output: string;
     switch (node.kind) {
@@ -93,7 +93,10 @@ export function playMath(e: Expr, n: Notation, path: Path, options: PlayOptions 
       case 'sum':
         output = node.terms.map((term, i) => {
           const [negative] = splitSign(term);
-          return (negative ? mo(f, '−') : i ? mo(f, '+') : '') + child(term, i, negative);
+          const sign = negative ? '−' : i ? '+' : '';
+          const operator = splitSigns && i
+            ? `<mo class="sum-grip" data-sum-grip="${id}.${i}" lspace=".25em" rspace=".25em">${sign}</mo>` : sign ? mo(f, sign) : '';
+          return operator + child(term, i, negative);
         }).join('');
         break;
       case 'product':
@@ -120,7 +123,7 @@ export function playMath(e: Expr, n: Notation, path: Path, options: PlayOptions 
       case 'L': case 'I': {
         const symbol = `<mi data-operator-grip="${id}">ℒ</mi>`;
         output = (node.kind === 'L' ? symbol : sup(f, symbol, mo(f, '−') + mn(f, '1'))) +
-          paren(f, child(node.child, 0, false, node.kind === 'L' && n.causal));
+          paren(f, draw(node.child, `${id}.0`, false, node.kind === 'L' && n.causal, true));
         break;
       }
       default: output = expression(f, node, n);
@@ -159,6 +162,7 @@ export const initialHTML = (n: Notation, value: number, slope = false) => equati
 export function explain(operation: string, n: Notation, operand = ''): string {
   const text: Record<string, string> = {
     direct: n.causal ? 'On applique la transformée de Laplace aux deux membres. Chaque terme sur t ≥ 0 est prolongé par zéro. Y est la transformée de y(t)U(t).' : 'On applique la transformée de Laplace aux deux membres sur t ≥ 0 et on note Y la transformée de y.',
+    'split-at': 'Par linéarité, on scinde la transformée au niveau du signe saisi.',
     'split-term': 'Par linéarité, on sépare le terme saisi du reste de la somme.',
     'expand-clean': 'On distribue le facteur et on calcule les produits numériques.',
     linearity: 'Par linéarité, la transformée d’une somme est la somme des transformées.',

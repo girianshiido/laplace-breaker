@@ -533,3 +533,79 @@ test('Le signe moins précède la fraction et son numérateur reste manipulable'
   assert.equal((sumBlock.match(/<mo>−<\/mo>/g) ?? []).length, 1);
   assert.doesNotMatch(playMath(frac(C(2), S), notation, 'right.0'), /<mo>−<\/mo>/);
 });
+
+test('Campagne · chaque exercice apparaît une fois et chaque parcours se termine par un défi', async () => {
+  const { worlds, isBoss, campaignLevels } = await import('../docs/app/content.js');
+  assert.equal(worlds.length, 4);
+  assert.equal(campaignLevels.length, new Set(campaignLevels.map(level => level.id)).size);
+  assert.equal(campaignLevels.length, levels.length);
+  assert.ok(worlds.every(world => world.exercises.every((level, i) => isBoss(level) === (i === world.exercises.length - 1))));
+});
+
+for (const [id, values] of Object.entries({
+  BFO: ['5/2', '-7/2'], BFA: ['-3/2', '1/2', '1/2'],
+  BSO: ['1', '-1', '-3'], BOS: ['1', '-1', '-3'],
+})) {
+  test(id + ' · défi de synthèse entièrement résoluble', async () => {
+    const { trigInverse } = await import('../docs/app/fractions.js');
+    const { run, state, find } = transformToCoefficient(findLevel(id));
+    run(operations('split', 'right', values));
+    run({ kind: 'inverse' });
+    for (let steps = 0; steps < 20; steps++) {
+      const match = find(e => e.kind === 'I');
+      if (!match) {
+        run({ kind: 'validate' });
+        assert.equal(state().domain, 'complete');
+        return;
+      }
+      const [path, { child }] = match;
+      if (child.kind === 'sum') { run(operations('linearity', path)); continue; }
+      let model;
+      try { model = trigInverse(child); } catch { /* Pôle réel. */ }
+      if (model) {
+        if (model.cosine.n && model.sine.n) { run(operations('center-numerator', path + '.0')); continue; }
+        const wave = model.cosine.n ? 'cos' : 'sin';
+        run(operations('identify', path, [wave, str(model.rate), str(model.frequency), str(model.cosine.n ? model.cosine : model.sine)]));
+      } else if (!isC(child.top, 1)) run(operations('scalar', path));
+      else {
+        const { root, order } = inverseModel(child);
+        run(operations('identify', path, [str(root), String(order - 1)]));
+      }
+    }
+    assert.fail('L’inversion doit se terminer.');
+  });
+}
+
+test('Étoiles · meilleure note conservée et anciennes réussites reprises', async () => {
+  const { awardStars } = await import('../docs/app/save.js');
+  let saved = JSON.stringify({ version: 1, completed: ['FO01'] });
+  globalThis.localStorage = { getItem: () => saved, setItem: (_, value) => saved = value };
+  try {
+    const { data } = load();
+    assert.equal(data.stars.FO01, 1);
+    awardStars(data, 'FO01', fresh(), 'guided');
+    assert.equal(data.stars.FO01, 2);
+    awardStars(data, 'FO01', fresh(), 'expert');
+    awardStars(data, 'FO01', { ...fresh(), hints: 4 }, 'autonomous');
+    assert.equal(data.stars.FO01, 3);
+    persist(data);
+    assert.equal(load().data.stars.FO01, 3);
+  } finally { delete globalThis.localStorage; }
+});
+
+test('Tirer un signe scinde exactement à cet endroit, en direct et en inverse', async () => {
+  const { L, I, frac, S, negative } = await import('../docs/app/expression.js');
+  const { playMath } = await import('../docs/app/render.js');
+  const level = findLevel('FO02');
+  const f = C(2), g = negative(T), h = E(q(-1));
+  const sumBlock = L(sum(f, g, h));
+  const direct = { domain: 'laplace', equation: { left: sumBlock, right: C(0) }, exclusions: [] };
+  assert.match(playMath(sumBlock, { variable: 's', causal: true }, 'left'), /data-sum-grip="left\.0\.1"[^>]*>−/);
+  const split = path => apply(level, direct, operations('split-at', path)).state.equation.left;
+  assert.equal(serialize(split('left.0.1')), serialize(sum(L(f), negative(L(sum(T, negative(h)))))));
+  assert.equal(serialize(split('left.0.2')), serialize(sum(L(sum(f, g)), L(h))));
+  assert.throws(() => split('left.0.0'), /signe/);
+  const inverse = { domain: 'inverse', equation: { left: C(0), right: I(sum(frac(C(1), S), frac(C(2), S))) }, exclusions: [] };
+  const result = apply(level, inverse, operations('split-at', 'right.0.1')).state.equation.right;
+  assert.equal(serialize(result), serialize(sum(I(frac(C(1), S)), I(frac(C(2), S)))));
+});
