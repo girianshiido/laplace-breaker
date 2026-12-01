@@ -266,3 +266,9 @@ dialog::backdrop{background:#070b16bd}
 .training-formulas{padding:0;list-style:none;margin:.5rem 0 0}
 .training-formulas li{padding:.52rem .15rem;border-top:1px solid var(--line);overflow-x:auto}
 @media(max-width:680px){.training-grid{grid-template-columns:minmax(0,1fr)}}
+
+.workshop-calculation{margin-block:.75rem;min-height:3.3rem}
+.transform-blocks button[aria-pressed=true]{border-color:var(--mint);color:var(--mint);background:var(--deep)}
+.workshop-history{margin-top:.7rem}
+.workshop-history ol{padding-inline-start:1.55rem}
+.workshop-history li{margin-block:.55rem}
