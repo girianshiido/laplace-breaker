@@ -431,13 +431,11 @@ try {
   });
   assert.match(await page.locator('.arena .side').last().textContent(), /U\(t−1\)/);
   assert.match(await page.locator('.feedback').textContent(), /retard dans le temps/);
-  await page.goto(url + '#BDL');
-  await page.getByRole('heading', { name: 'Une commande qui s’arrête', exact: true }).waitFor();
-  await page.evaluate(async () => {
+  const prepareDelayed = (id, leading) => page.evaluate(async ({ id, leading }) => {
     const { findLevel } = await import(new URL('app/content.js', location.href).href);
     const { at, children } = await import(new URL('app/expression.js', location.href).href);
     const { fresh, load, persist, remember, stateOf } = await import(new URL('app/save.js', location.href).href);
-    const level = findLevel('BDL');
+    const level = findLevel(id);
     const session = fresh();
     const run = action => remember(level, session, action);
     const local = (kind, path) => run({ kind, paths: [path] });
@@ -453,15 +451,28 @@ try {
       const { child } = at(stateOf(level, session).equation, path);
       local(child.kind === 'sum' ? 'linearity' : child.kind === 'product' ? 'scalar' : 'evaluate', path);
     }
-    local('substitute', next('initial'));
-    run({ kind: 'divide', input: 's+2', variable: 's' });
+    for (let path; (path = next('initial') ?? next('initialSlope'));) local('substitute', path);
+    if (id === 'BAP') run({ kind: 'add', input: 's+1', variable: 's' });
+    run({ kind: 'divide', input: leading, variable: 's' });
     local('simplify', 'left');
     local('simplify', 'right');
     run({ kind: 'inverse' });
+    let delayedPath;
+    if (id === 'BAP') {
+      local('linearity', 'right');
+      const { right } = stateOf(level, session).equation;
+      const index = children(right).findIndex(term => term.kind === 'I' && term.child.kind === 'delayS');
+      delayedPath = 'right.' + index;
+      run({ kind: 'split', paths: [delayedPath + '.0.0'], values: ['1', '-1', '-2'] });
+    }
     const { data } = load();
-    data.sessions.BDL = session;
-    if (!persist(data)) throw Error('Impossible de préparer la partie de test BDL.');
-  });
+    data.sessions[id] = session;
+    if (!persist(data)) throw Error('Impossible de préparer la partie de test ' + id + '.');
+    return delayedPath;
+  }, { id, leading });
+  await page.goto(url + '#BDL');
+  await page.getByRole('heading', { name: 'Une commande qui s’arrête', exact: true }).waitFor();
+  await prepareDelayed('BDL', 's+2');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.game[data-domain="inverse"]').waitFor();
   const inverseMinus = page.locator('.arena [data-sum-grip="right.0.1"]');
@@ -477,6 +488,19 @@ try {
   const inversePieces = page.locator('.arena .side').last();
   assert.equal(await inversePieces.locator('[data-operator-grip]').count(), 2);
   assert.equal(await inversePieces.locator('[data-term-sign="right.1"]').textContent(), '−');
+
+  await page.goto(url + '#BAP');
+  await page.getByRole('heading', { name: 'Commutation dans un circuit RLC', exact: true }).waitFor();
+  const delayPath = await prepareDelayed('BAP', 's^2+2s+2');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.game[data-domain="inverse"]').waitFor();
+  await pick(delayPath);
+  await local('expand', delayPath + '.0', '.children');
+  assert.match(await page.locator('.feedback').textContent(), /On distribue/);
+  const expanded = page.locator(`.arena [data-sum-grip="${delayPath}.0.1"]`);
+  await expanded.waitFor();
+  await local('linearity', delayPath);
+  assert.equal(await page.locator('.arena [data-delay-grip]').count(), 2);
 
   // This generated exercise starts with y(0)=4, so substituting creates a signed number.
   await page.goto(url + '#G1-C-3y');
