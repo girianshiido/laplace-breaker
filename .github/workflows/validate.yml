@@ -26,7 +26,15 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: git diff --exit-code -- docs/
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+        if: github.ref_name != 'validation/0.11.4'
+      - name: Installer le navigateur
+        timeout-minutes: 4
+        run: |
+          if [ "${{ matrix.browser }}" = chromium ]; then
+            npx playwright install chromium
+          else
+            npx playwright install --with-deps webkit
+          fi
       - name: Vérifier les parcours tactiles et le hors-ligne
         env:
           LAPLACE_BROWSER: ${{ matrix.browser }}
@@ -39,3 +47,23 @@ jobs:
             sleep 1
           done
           npm run test:browser
+
+  build-assets:
+    if: github.ref_name == 'validation/0.11.4'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - name: Conserver le build validé sur la branche de test
+        run: |
+          git add -- docs/
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build Laplace Breaker 0.11.4 for Pages'
+          git push origin HEAD:refs/heads/validation/0.11.4
