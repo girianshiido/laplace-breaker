@@ -30,11 +30,11 @@ try {
   };
 
   const touch = engine === chromium ? await context.newCDPSession(page) : undefined;
-  async function gesture(locator, target, hold = false, inspect, offsetY = 0) {
+  async function gesture(locator, target, hold = false, inspect, offset = { x: 0, y: 0 }) {
     await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
     assert.ok(box);
-    const start = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2 + offsetY) };
+    const start = { x: Math.round(box.x + box.width / 2 + offset.x), y: Math.round(box.y + box.height / 2 + offset.y) };
     const finish = target(start);
     if (touch) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1 }] });
@@ -396,7 +396,7 @@ try {
   await gesture(inverseMinus, p => ({ x: p.x, y: p.y - 26 }), true, async () => {
     assert.equal(await page.locator('.laplace-ghost').textContent(), '−');
     assert.equal(await inverseMinus.isVisible(), false);
-  }, Math.ceil(minusBox.height / 2) + 4);
+  }, { x: Math.ceil(minusBox.width / 2) + 6, y: Math.ceil(minusBox.height / 2) + 4 });
   assert.match(await page.locator('.feedback').textContent(), /scinde la transformée/);
   const inversePieces = page.locator('.arena .side').last();
   assert.equal(await inversePieces.locator('[data-operator-grip]').count(), 2);
