@@ -1,7 +1,7 @@
 import { containsDelay, spectrum, spectrumEqual, spectrumExpr } from './spectrum.js';
 import { derivativeFormula, firstDerivative, writtenSplit } from './construction.js';
 import { q, eq, zero, one, neg, times, readQ, rf, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
-import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, E, trig, delay, isDerivative, L, I, frac, pow, poleFactor, isC, affine, affineEq, independent, rfExpr, } from './expression.js';
+import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, delay, isDerivative, L, I, frac, pow, poleFactor, isC, affine, affineEq, independent, rfExpr, } from './expression.js';
 import { problem } from './content.js';
 import { timeTerms, collectTime, expressionForTime, derivativeOf, valueAtZero, hasJump } from './time.js';
 import { alone, commonDenominator, factorPoles, cancelFactor, inverseModel, fractionForWorkshop, completeSquare, trigInverse, centerNumerator } from './fractions.js';
@@ -132,15 +132,21 @@ function identify(e, values) {
             throw Error('Scinde d’abord le numérateur autour du centre pour isoler les deux originaux.');
         const wave = model.cosine.n ? 'cos' : 'sin';
         if (values[0] !== wave)
-            throw Error('Un numérateur proportionnel à s−a donne un cosinus. Un numérateur constant donne un sinus.');
+            throw Error(model.degree
+                ? 'Avec le dénominateur au carré et le numérateur proportionnel à la variable décalée, reconnais le sinus multiplié par t.'
+                : 'Pour un quadratique simple, un numérateur proportionnel à la variable décalée donne un cosinus, un numérateur constant donne un sinus.');
         if (!eq(readQ(values[1] ?? ''), model.rate))
             throw Error('Vérifie l’exposant de l’enveloppe exponentielle.');
         if (!eq(readQ(values[2] ?? ''), model.frequency))
             throw Error('La pulsation est la racine carrée de la constante sous le carré.');
         const amplitude = model[wave === 'cos' ? 'cosine' : 'sine'];
         if (!eq(readQ(values[3] ?? ''), amplitude))
-            throw Error('Vérifie l’amplitude. Pour le sinus, divise le numérateur par la pulsation.');
-        return product(C(amplitude), model.rate.n ? E(model.rate) : C(1), trig(wave, model.frequency));
+            throw Error(model.degree
+                ? 'Divise le coefficient de la variable décalée au numérateur par deux fois la pulsation.'
+                : 'Vérifie l’amplitude. Pour le sinus, divise le numérateur par la pulsation.');
+        if (model.degree && !eq(readQ(values[4] ?? ''), q(model.degree)))
+            throw Error('Vérifie le degré de t dans la formule du sinus multiplié par t.');
+        return expressionForTime([{ rate: model.rate, coefficient: amplitude, degree: model.degree, wave, frequency: model.frequency }]);
     }
     const { root, order } = inverseModel(e.child);
     const exponent = readQ(values[0] ?? '');

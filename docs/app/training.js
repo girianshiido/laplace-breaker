@@ -1,7 +1,7 @@
 import { q } from './exact.js';
 import { C, S, T, E, L, I, frac, pow, product, sum, trig, delay, poleFactor } from './expression.js';
 import { escape, equationHTML, math, ILabel } from './render.js';
-import { spectrumEqual } from './spectrum.js';
+import { spectrumEqual, timeSineSpectrum } from './spectrum.js';
 import { transformWorkshopDone, transformWorkshopMarkup, laplaceOf, parseTransformAnswer } from './training-workshop.js';
 export const directions = ['direct', 'inverse'];
 const dampedArgument = poleFactor(q(-1));
@@ -40,6 +40,8 @@ const pairs = [
     { title: 'Un pôle réel et un facteur quadratique', time: sum(E(q(-2)), trig('cos', q(1)), product(C(-1), trig('sin', q(1)))),
         spectral: frac(sum(product(C(2), pow(S, 2)), S, C(-1)), product(poleFactor(q(-2)), sum(pow(S, 2), C(1)))),
         advice: 'Utilise un numérateur du premier degré pour le facteur quadratique. Scinde-le ensuite pour reconnaître le sinus et le cosinus.' },
+    { title: 'Un sinus multiplié par le temps', time: product(T, trig('sin', q(3))), spectral: timeSineSpectrum(q(3)),
+        advice: 'Le produit par t correspond à l’opposé de la dérivée de la transformée. Repère le carré du dénominateur.' },
 ];
 const rows = [
     [C(1), frac(C(1), S)],
@@ -53,6 +55,7 @@ const rows = [
     [pow(T, 2), frac(C(2), pow(S, 3))],
     [delay('delayT', q(1), C(1)), delay('delayS', q(1), frac(C(1), S))],
     [delay('delayT', q(2), T), delay('delayS', q(2), frac(C(1), pow(S, 2)))],
+    [product(T, trig('sin', q(2))), timeSineSpectrum(q(2))],
 ];
 export const trainingCount = pairs.length;
 export const trainingQuestion = (direction, index) => direction === 'direct' ? L(pairs[index].time) : I(pairs[index].spectral);

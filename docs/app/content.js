@@ -19,6 +19,7 @@ export const levels = [
     { id: 'SO05', title: 'Mise en régime du second ordre', description: 'Combine une excitation constante et trois pôles simples.', a: 1, b: 2, forcing: 6, initial: 0, second: { damping: 3, velocity: 0 } },
     { id: 'SO06', title: 'Coefficient dominant', description: 'Distribue le coefficient dominant et traite une vitesse initiale négative.', a: 2, b: 4, forcing: 0, initial: 2, second: { damping: 6, velocity: -1 } },
     { id: 'SO07', title: 'Suivi d’une rampe', description: 'Repère le facteur commun et retrouve un original polynomial.', a: 1, b: 1, forcing: { kind: 'ramp', scale: 1 }, initial: 0, second: { damping: 0, velocity: 1 } },
+    { id: 'SO08', title: 'Résonance trigonométrique', description: 'Reconnais le carré du facteur quadratique et explique la croissance de l’enveloppe de l’oscillation.', a: 1, b: 4, forcing: { kind: 'cos', scale: 1, frequency: 2 }, initial: 0, second: { damping: 0, velocity: 0 } },
     { id: 'SO10', title: 'Deux données initiales', description: 'Compare les contributions des deux données initiales dans une oscillation amortie.', a: 1, b: 5, forcing: 0, initial: 2, second: { damping: 2, velocity: -3 } },
     { id: 'SO11', title: 'Au repos, second ordre', description: 'Vérifie la solution nulle en tenant compte des deux conditions initiales.', a: 1, b: 2, forcing: 0, initial: 0, second: { damping: 3, velocity: 0 } },
     { id: 'BFO', title: 'Équilibre fractionnaire', description: 'Combine un coefficient dominant non unitaire, une donnée initiale négative et deux résidus rationnels.', a: 3, b: 2, forcing: 5, initial: -1 },
@@ -46,7 +47,7 @@ export const worlds = [
     { id: 'first-order', title: 'Premier ordre', exercises: ['FO01', 'FO02', 'FO03', 'FO04', 'FO11', 'FO12', 'BFO'] },
     { id: 'first-order-advanced', title: 'Premier ordre avancé', exercises: ['FO05', 'FO06', 'FO07', 'FO08', 'BFA'] },
     { id: 'second-order', title: 'Second ordre', exercises: ['SO01', 'SO02', 'SO05', 'SO06', 'SO07', 'SO11', 'BSO'] },
-    { id: 'oscillations', title: 'Les oscillations', exercises: ['SO03', 'SO04', 'SO10', 'BOS'] },
+    { id: 'oscillations', title: 'Les oscillations', exercises: ['SO03', 'SO04', 'SO10', 'SO08', 'BOS'] },
     { id: 'retards', title: 'Les signaux retardés', exercises: ['FO09', 'FO10', 'SO09', 'BDL'] },
     { id: 'applications', title: 'Applications', exercises: ['AP01', 'AP02', 'AP03', 'BAP'] },
 ].map(({ id, title, exercises }) => ({
