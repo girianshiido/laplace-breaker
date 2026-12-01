@@ -1,6 +1,6 @@
 import { constant, variable, calculateNumbers, negateExpression, mergeArrival, expressionSum, expressionTerms, fromAffine, evaluateExpression, scaled, scaleExpression, replaceVariable, hasVariable, simpleTerm, canExpand, expandExpression, boundExpression, type LinearExpr } from './expression.js';
 import { rat, add, sub, mul, div, neg, zero, one, equal, str, readRational, type Rational } from './rational.js';
-export const variables = ['x', 'y', 'z'] as const;
+export const variables = ['x', 'y', 'z', 'w'] as const;
 export interface Row { coefficients:Rational[]; right:Rational; isolated?:number; layout?:{rightVariables:Rational[];leftConstant:Rational};written?:{left:LinearExpr;right:LinearExpr} }
 export type SystemRows=Row[];
 export type Side='left'|'right';

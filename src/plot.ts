@@ -10,9 +10,16 @@ export function drawPlot(canvas: HTMLCanvasElement, level: Level | undefined, ba
   if (!ctx || box.width < 5) return;
   ctx.scale(scale, scale);
   const xStart = causal ? -.65 : 0;
-  const xEnd = level ? 4 / Math.abs(number(rate(level))) : 5;
-  const f = (t: number) => level ? basis.reduce((v, term) => v + number(term.coefficient) * t ** term.degree * Math.exp(number(term.rate) * t), 0)
-    : 1 - .75 * Math.exp(-1.35 * t);
+  const frequency = basis.find(term => term.frequency)?.frequency;
+  const decay = basis.find(term => term.rate.n < 0n)?.rate;
+  const xEnd = frequency ? Math.max(2, 4 * Math.PI / number(frequency))
+    : level?.second ? decay ? 4 / Math.abs(number(decay)) : 5
+      : level ? 4 / Math.abs(number(rate(level))) : 5;
+  const f = (t: number) => level ? basis.reduce((v, term) => {
+    const angle = term.frequency ? number(term.frequency) * t : 0;
+    const wave = term.wave === 'sin' ? Math.sin(angle) : term.wave === 'cos' ? Math.cos(angle) : 1;
+    return v + number(term.coefficient) * t ** term.degree * Math.exp(number(term.rate) * t) * wave;
+  }, 0) : 1 - .75 * Math.exp(-1.35 * t);
   const samples = Array.from({ length: 160 }, (_, i) => f(xEnd * i / 159));
   const lo = Math.min(0, ...samples);
   const hi = Math.max(.25, ...samples);

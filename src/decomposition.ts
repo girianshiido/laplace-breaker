@@ -1,40 +1,50 @@
-import { type Q, type Poly, one, q, zero, eq, neg, isZero, pDivide, pEq, pMul, rf } from './exact.js';
-import { type Expr, type Equation, type Path, at, parentOf, replace, terms, frac, sum, product, C, S, pow, poleFactor, polyExpr, same } from './expression.js';
+import { type Poly, one, zero, isZero, pDivide, pEq, pMul, rf } from './exact.js';
+import { type Expr, type Equation, type Path, at, parentOf, replace, terms, frac, sum, product, C, S, pow, polyExpr, same, isC } from './expression.js';
 import { type Level } from './content.js';
 import { type Row } from './equation-breaker/engine.js';
-import { alone, fractionForWorkshop } from './fractions.js';
+import { type Slot, alone, fractionForWorkshop } from './fractions.js';
 
 export const parameter = (index: number): Expr => ({ kind: 'parameter', index });
 export interface Decomposition {
   equation: Equation;
   size: number;
-  slots: Array<{ root: Q; order: number }>;
+  slots: Slot[];
 }
 export type DecompositionRule = 'join' | 'expand' | 'factor';
 
 function factored(p: Poly, slots: Decomposition['slots']): Expr {
-  const keys: Q[] = [];
-  for (const { root } of slots) if (!keys.some(r => eq(r, root))) keys.push(root);
+  const keys = slots.map(slot => slot.denominator);
   let remainder = p;
   const factors: Expr[] = [];
-  for (const root of keys) {
+  for (const key of keys) {
     let order = 0;
     while (remainder.length > 1) {
-      const [next, rest] = pDivide(remainder, [neg(root), one]);
+      const [next, rest] = pDivide(remainder, key);
       if (!isZero(rest)) break;
       remainder = next;
       order++;
     }
-    if (order) factors.push(pow(poleFactor(root), order));
+    if (order) factors.push(pow(polyExpr(key), order));
   }
   return product(...factors, polyExpr(remainder));
+}
+
+export function decompositionTerms(slots: Slot[], factors: Expr[], coefficients: Expr[]) {
+  return slots.flatMap((slot, i) => {
+    if (slot.numerator) {
+      const top = sum(isC(coefficients[i], 0) ? C(0) : product(coefficients[i], S), coefficients[i + 1]);
+      return isC(top, 0) ? [] : [frac(top, factors[i])];
+    }
+    if (i && slots[i - 1].numerator) return [];
+    return isC(coefficients[i], 0) ? [] : [frac(coefficients[i], factors[i])];
+  });
 }
 
 export function startDecomposition(source: Expr, level: Level): Decomposition {
   const { value, slots, factors } = fractionForWorkshop(source, level);
   return {
     equation: { left: frac(polyExpr(value.n), factored(value.d, slots)),
-      right: sum(...factors.map((f, index) => frac(parameter(index), f))) },
+      right: sum(...decompositionTerms(slots, factors, slots.map((_, index) => parameter(index)))) },
     size: slots.length, slots,
   };
 }

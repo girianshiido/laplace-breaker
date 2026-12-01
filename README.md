@@ -1,6 +1,6 @@
 # Laplace Breaker
 
-Jeu de résolution d’équations différentielles du premier ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.3.1 propose neuf exercices, une académie interactive et un laboratoire à séries reproductibles. Les seconds membres couvrent les constantes, les rampes et les exponentielles, avec résonance et pôles répétés.
+Jeu de résolution d’équations différentielles du premier et du second ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.4.0 propose 19 exercices. Elle ajoute la dérivée seconde, les conditions initiales sur la position et la vitesse, la complétion du carré, les oscillations libres et amorties et le forçage sinusoïdal.
 
 [Jouer sur GitHub Pages](https://girianshiido.github.io/laplace-breaker/)
 
@@ -8,7 +8,7 @@ Les blocs de l’équation se sélectionnent à la souris, au clavier ou au touc
 
 Les options permettent de travailler en \(s\) ou en \(p\) et d’expliciter l’échelon unité \(U(t)\) ou de rester sur le demi-axe positif. La progression et les réglages sont conservés dans le navigateur. Après mise en cache, la PWA fonctionne hors ligne. À l’installation, la commande **Installer** disparaît et **Mise à jour** se met en évidence dès qu’une nouvelle version est prête.
 
-L’académie couvre les propriétés du premier ordre avec des exercices de construction. Le laboratoire règle le second membre, les pôles, les coefficients, les données initiales et la longueur de série. Les modes guidé, autonome et expert modulent le guidage et les constructions demandées. Le tableau de maîtrise est enregistré localement.
+L’académie couvre les propriétés du premier ordre avec des exercices de construction. Le laboratoire de premier ordre règle le second membre, les pôles, les coefficients, les données initiales et la longueur de série. Les modes guidé, autonome et expert modulent le guidage et les constructions demandées. Le tableau de maîtrise est enregistré localement.
 
 Sur l’équation, glisse un terme de l’autre côté du signe égal pour le transposer. Saisis un coefficient directement, ou maintiens l’appui pour viser une sous-expression. Pour factoriser, touche les termes de la même somme successivement. L’atelier d’identification permet de développer le numérateur puis de résoudre le système par substitution.
 

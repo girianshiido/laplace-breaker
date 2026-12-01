@@ -71,8 +71,8 @@ function route(level, variant, target = fixedBasis(level)) {
   if (needsSplit) {
     const path = variant === 'inverse-first' ? 'right.0' : 'right';
     const workshop = fractionForWorkshop(at(state.equation, path), level);
-    const values = workshop.slots.map(({ root, order }) => {
-      const term = target.find(term => eq(root, term.rate) && order === term.degree + 1);
+    const values = workshop.slots.map(({ denominator, order }) => {
+      const term = target.find(term => eq(neg(denominator[0]), term.rate) && order === term.degree + 1);
       return str(term?.coefficient ?? zero);
     });
     const wrong = values.map(value => str(plus(readQ(value), q(1))));
@@ -97,7 +97,7 @@ function route(level, variant, target = fixedBasis(level)) {
   return state;
 }
 
-for (const level of levels) {
+for (const level of levels.filter(level => level.id in expected)) {
   test(level.id + ' · résolution complète et oracle indépendant', () => {
     const state = route(level, 'normal');
     assert.equal(state.domain, 'complete');
@@ -377,4 +377,135 @@ test('Parcours 2y′ + 3y = 5 · tirer un terme, extraire, développer 2(sY−7)
   run(operations('transfer-factor', 'left.0'));
   assert.deepEqual(state.equation.left, Y);
   assert.deepEqual(state.equation.right, parseOperand('(5/s+14)/(2s+3)', 's'));
+});
+
+const newScenarios = {
+  SO01: ['2', '-1'],
+  SO02: ['-2', '1'],
+  SO03: ['0', '1', '-1'],
+  SO04: ['-1', '1', '1/2'],
+  SO05: ['3', '-6', '3'],
+  SO06: ['3', '-1'],
+  SO07: ['0', '1'],
+  SO10: ['-1', '2', '-1/2'],
+  SO11: [],
+  FO08: ['1/2', '-1/2', '1/2'],
+};
+
+function transformToCoefficient(level, written = false) {
+  const session = fresh();
+  const run = action => remember(level, session, action).state;
+  const state = () => stateOf(level, session);
+  const find = check => ['left', 'right'].flatMap(side => nodes(state().equation[side], side)).find(([, e]) => check(e));
+  run({ kind: 'direct' });
+  if (state().equation.left.child.kind === 'sum') run(operations('linearity', 'left'));
+  let block;
+  while ((block = find(e => e.kind === 'L'))) {
+    const [path, { child }] = block;
+    if (written && ['derivative', 'derivative2'].includes(child.kind)) {
+      const formula = child.kind === 'derivative2' ? "p²Y-py(0)-y′(0)" : 'pY-y0';
+      run({ ...operations('derive', path, [formula]), variable: 'p' });
+    } else run(operations(child.kind === 'product' ? 'scalar' : 'evaluate', path));
+  }
+  while ((block = find(e => e.kind === 'initial' || e.kind === 'initialSlope'))) run(operations('substitute', block[0]));
+  const leading = level.second
+    ? [level.a, level.second.damping, level.b].flatMap((value, i) => value ? [String(value) + (i === 0 ? 's^2' : i === 1 ? 's' : '')] : []).join('+')
+    : `${level.a}s+${level.b}`;
+  if (state().equation.left.kind === 'sum') {
+    const constant = state().equation.left.terms.findIndex(term => !affine(term).a.n.some(c => c.n));
+    if (constant !== -1) run(operations('move', 'left.' + constant));
+  }
+  const b = affine(state().equation.left).b;
+  if (b.n.some(c => c.n)) run(global('subtract', b.n.map((v, i) => `(${str(v)})${i ? 's^' + i : ''}`).join('+')));
+  try { run(operations('simplify', 'left')); } catch (e) { assert.match(e.message, /déjà/); }
+  if (state().equation.left.kind === 'product' && state().equation.left.terms.some(e => e.kind === 'Y')) {
+    run(operations('transfer-factor', 'left.0'));
+  } else {
+    run(global('divide', leading));
+    run(operations('simplify', 'left'));
+  }
+  try { run(operations('simplify', 'right')); } catch (e) { assert.match(e.message, /déjà/); }
+  return { run, state, find, session };
+}
+
+for (const [id, expected] of Object.entries(newScenarios)) {
+  test(id + ' · scénario complet jusqu’à la vérification exacte', async () => {
+    const { trigInverse } = await import('../docs/app/fractions.js');
+    const level = findLevel(id);
+    const { run, state, find, session } = transformToCoefficient(level, id === 'SO06');
+    assert.equal(state().equation.left.kind, 'Y');
+    if (['SO01', 'SO05', 'SO06', 'FO08'].includes(id)) run(operations('split', 'right', expected));
+    if (['SO04', 'SO10'].includes(id)) {
+      run(operations('complete-square', 'right'));
+      assert.match(equationTeX(state().equation, { variable: 'p', causal: false }, 'laplace'), /p\+1/);
+    }
+    run({ kind: 'inverse' });
+    let count = 0;
+    let block;
+    while ((block = find(e => e.kind === 'I'))) {
+      assert.ok(++count <= 12, 'La résolution doit progresser après chaque inversion.');
+      const [path, { child }] = block;
+      if (child.kind === 'sum') { run(operations('linearity', path)); continue; }
+      if (isC(child, 0)) { run(operations('identify', path)); continue; }
+      let model;
+      try { model = trigInverse(child); } catch { /* Pôle réel. */ }
+      if (model) {
+        if (model.cosine.n && model.sine.n) { run(operations('center-numerator', path + '.0')); continue; }
+        const wave = model.cosine.n ? 'cos' : 'sin';
+        const scale = id === 'FO08' ? '1/2' : expected[wave === 'cos' ? 1 : 2].replace('-', '');
+        const values = [wave, id === 'FO08' ? '0' : expected[0], id === 'FO08' ? '1' : '2', scale];
+        assert.throws(() => apply(level, state(), operations('identify', path, [...values.slice(0, 3), '99'])), /amplitude/);
+        run(operations('identify', path, values));
+      } else if (!isC(child.top, 1)) run(operations('scalar', path));
+      else {
+        const { root, order } = inverseModel(child);
+        run(operations('identify', path, [str(root), String(order - 1)]));
+      }
+    }
+    run({ kind: 'validate' });
+    assert.equal(state().domain, 'complete');
+    if (id === 'SO11') assert.ok(isC(state().equation.right, 0));
+    if (id === 'SO07') assert.equal(state().equation.right.kind, 't');
+    if (id === 'SO10') {
+      globalThis.localStorage = { getItem: () => saved, setItem: (_, value) => saved = value };
+      let saved;
+      try {
+        persist({ mode: 'autonomous', notation: { variable: 's', causal: true }, mastery: {}, sound: false,
+          current: id, completed: [id], sessions: { [id]: session } });
+        const reloaded = load();
+        assert.equal(reloaded.recovered, false);
+        assert.equal(stateOf(level, reloaded.data.sessions[id]).domain, 'complete');
+      } finally { delete globalThis.localStorage; }
+    }
+  });
+}
+
+test('Second ordre · vérifie la vitesse en zéro indépendamment de l’équation', async () => {
+  const { trig } = await import('../docs/app/expression.js');
+  const { firstDerivative } = await import('../docs/app/construction.js');
+  assert.throws(() => oracle(findLevel('SO03'), trig('cos', q(2))), /y′\(0\)/);
+  assert.throws(() => firstDerivative('s²Y-sy0+v0', 's', true), /vitesse initiale/);
+  assert.throws(() => firstDerivative('s²Y-y0-v0', 's', true), /coefficient/);
+});
+
+test('FO08 · identification tactile des coefficients avec un dénominateur quadratique', async () => {
+  const { startDecomposition, rewriteDecomposition, powersReady } = await import('../docs/app/decomposition.js');
+  const level = findLevel('FO08');
+  const { state } = transformToCoefficient(level);
+  let d = startDecomposition(state().equation.right, level);
+  const rule = (name, ...paths) => d = rewriteDecomposition(d, name, paths);
+  rule('join', 'right.0', 'right.1');
+  rule('expand', 'right.0.0');
+  rule('expand', 'right.0.2');
+  rule('expand', 'right.0.2');
+  rule('expand', 'right.0.4');
+  const coefficientsOf = e => e.kind === 'product' ? e.terms : [e];
+  const degree = e => coefficientsOf(e).reduce((n, item) => n + (item.kind === 's' ? 1 : item.kind === 'power' ? item.degree : 0), 0);
+  for (const power of [2, 1]) {
+    const paths = d.equation.right.top.terms.flatMap((e, index) => degree(e) === power ? ['right.0.' + index] : []);
+    if (paths.length > 1) rule('factor', ...paths);
+  }
+  const rows = powersReady(d);
+  assert.deepEqual(rows.map(row => row.coefficients.map(str)), [['1','1','0'], ['0','1','1'], ['1','0','1']]);
+  assert.deepEqual(rows.map(row => str(row.right)), ['0','0','1']);
 });

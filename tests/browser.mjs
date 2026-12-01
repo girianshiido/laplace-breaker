@@ -30,7 +30,7 @@ try {
   };
 
   const touch = engine === chromium ? await context.newCDPSession(page) : undefined;
-  async function gesture(locator, target, hold = false) {
+  async function gesture(locator, target, hold = false, inspect) {
     await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
     assert.ok(box);
@@ -38,13 +38,16 @@ try {
     const finish = target(start);
     if (touch) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1 }] });
-      if (hold) await new Promise(resolve => setTimeout(resolve, 390));
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finish, id: 1 }] });
-      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     } else {
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
-      if (hold) await new Promise(resolve => setTimeout(resolve, 390));
+    }
+    if (hold) await new Promise(resolve => setTimeout(resolve, 390));
+    if (inspect) await inspect();
+    if (touch) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finish, id: 1 }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
       await page.mouse.move(finish.x, finish.y, { steps: 8 });
       await page.mouse.up();
     }
@@ -64,7 +67,23 @@ try {
     await local('simplify', 'left', '.side-controls');
     const equal = await page.locator('.arena .equal').boundingBox();
     assert.ok(equal);
-    await gesture(page.locator('.arena [data-grip="left.0"]'), p => ({ x: Math.round(equal.x + equal.width + 26), y: p.y }), true);
+    const factor = page.locator('.arena [data-grip="left.0"]');
+    const revision = () => page.evaluate(() => JSON.parse(localStorage.getItem('laplace-breaker-v1')).sessions[location.hash.slice(1)].actions.length);
+    const before = await revision();
+    const checkPreview = async () => {
+      assert.equal(await page.locator('.arena .equal').innerText(), '⋯');
+      assert.equal(await page.locator('.drag-preview').textContent(), 'Y(s)');
+      assert.equal(await factor.isVisible(), false);
+      assert.equal(await revision(), before);
+    };
+    await gesture(factor, p => ({ x: p.x, y: p.y - 12 }), true, checkPreview);
+    assert.equal(await page.locator('.arena .equal').innerText(), '=');
+    assert.equal(await factor.isVisible(), true);
+    assert.equal(await revision(), before);
+    await gesture(factor, p => ({ x: Math.round(equal.x + equal.width + 26), y: p.y }), true, checkPreview);
+    assert.equal(await page.locator('.drag-preview').count(), 0);
+    assert.equal(await page.locator('.arena .equal').innerText(), '=');
+
     assert.match(await page.locator('.arena .side').first().textContent(), /Y/);
     assert.match(await page.locator('.feedback').textContent(), /On divise/);
     await local('simplify', 'right');

@@ -1,9 +1,9 @@
 import { type Q, type Poly, type RF, q, eq, one, neg, ps, rf, rz, ro, isZero, rAdd, rDiv, rMul, rEq } from './exact.js';
 
 export type Expr =
-  | { kind: 'q' | 'exp'; value: Q }
+  | { kind: 'q' | 'exp' | 'sin' | 'cos'; value: Q }
   | { kind: 'parameter'; index: number }
-  | { kind: 's' | 't' | 'Y' | 'y' | 'derivative' | 'initial' }
+  | { kind: 's' | 't' | 'Y' | 'y' | 'derivative' | 'derivative2' | 'initial' | 'initialSlope' }
   | { kind: 'sum' | 'product'; terms: Expr[] }
   | { kind: 'fraction'; top: Expr; bottom: Expr }
   | { kind: 'power'; child: Expr; degree: number }
@@ -12,6 +12,10 @@ export type Expr =
 export type Equation = Readonly<{ left: Expr; right: Expr }>;
 export const C = (value: Q | number): Expr => ({ kind: 'q', value: typeof value === 'number' ? q(value) : value });
 export const E = (value: Q): Expr => ({ kind: 'exp', value });
+export const trig = (kind: 'sin' | 'cos', value: Q): Expr => ({ kind, value });
+export const initialSlope: Expr = { kind: 'initialSlope' };
+export const derivative2: Expr = { kind: 'derivative2' };
+export const isDerivative = (e: Expr) => e.kind === 'derivative' || e.kind === 'derivative2';
 export const S: Expr = { kind: 's' };
 export const T: Expr = { kind: 't' };
 export const Y: Expr = { kind: 'Y' };

@@ -1,20 +1,22 @@
 import { startDecomposition } from './decomposition.js';
 import { mountWorkshop } from './workshop.js';
 import { bindDrag, type Grip } from './drag.js';
+import { derivativeFormula } from './construction.js';
+import { trigInverse } from './fractions.js';
 import { challengeFor, lessons } from './academy.js';
 import { type Skill, modeLabels, modeDescription, record, skillLabels, validMode } from './mastery.js';
 import { type LabSettings, labDefaults, labID, readLabID, resolveLab } from './lab.js';
 import { type Section, academy, laboratory, nav, progress, sectionOf } from './portal.js';
 import { q } from './exact.js';
 import {
-  type Expr, type Path, type Equation, C, S, T, Y, y, negative, E, L, derivative, initial, pow,
-  affine, independent, at, parentOf, sideOf, children, contains, frac, isC, poleFactor,
+  type Expr, type Path, type Equation, C, S, T, Y, y, negative, E, L, derivative, derivative2, pow, trig, isDerivative,
+  affine, independent, at, replace, parentOf, sideOf, children, contains, frac, isC, poleFactor,
   product, splitSign, sum, terms,
 } from './expression.js';
 import { type Level, type Family, levels, problem, families, generatedLevel, findLevel } from './content.js';
 import { type Action, type Domain, type Operation, type Local, type Global, type State, type Step, labels, apply, oracle, fractionForWorkshop, inverseModel } from './engine.js';
 import { type Session, load, remember, stateOf, fresh, persist } from './save.js';
-import { type Notation, math, tex, escape, playMath, equationHTML, equationTeX, yLabel, ILabel, initialHTML, explain, functionLabel, workshopHTML } from './render.js';
+import { type Notation, math, tex, escape, playMath, equationHTML, equationTeX, yLabel, ILabel, initialHTML, explain, functionLabel } from './render.js';
 import { drawPlot } from './plot.js';
 import { expressionForTime } from './time.js';
 import { initPwa } from './pwa.js';
@@ -50,8 +52,8 @@ const hasHints = () => level?.lab?.settings.hints ?? mode() !== 'expert';
 const assisted = () => mode() === 'guided' && hasHints() || session().hints > 0;
 const generated = (id: string) => /^G[12]-/.test(id);
 
-const localOps: Local[] = ['linearity', 'scalar', 'evaluate', 'substitute', 'simplify', 'expand', 'factor', 'split', 'identify', 'reorder', 'move', 'common', 'factor-poles', 'cancel-factor'];
-const short: Partial<Record<Operation, string>> = { factor: 'Factoriser par Y', split: 'Éléments simples', identify: 'Identifier l’original', evaluate: 'Calculer', substitute: 'Remplacer y(0)', move: 'Transposer', linearity: 'Scinder la somme', scalar: 'Sortir le coefficient' };
+const localOps: Local[] = ['linearity', 'scalar', 'evaluate', 'substitute', 'simplify', 'expand', 'factor', 'split', 'identify', 'reorder', 'move', 'common', 'factor-poles', 'cancel-factor', 'complete-square', 'center-numerator'];
+const short: Partial<Record<Operation, string>> = { factor: 'Factoriser par Y', split: 'Éléments simples', identify: 'Identifier l’original', evaluate: 'Calculer', substitute: 'Remplacer', move: 'Transposer', linearity: 'Scinder la somme', scalar: 'Sortir le coefficient' };
 const globals: Array<[Global, string]> = [['add', '+'], ['subtract', '−'], ['multiply', '×'], ['divide', '÷']];
 
 function actionButton(action: string, text: string, options: { value?: string; title?: string; className?: string; disabled?: boolean } = {}) {
@@ -147,8 +149,15 @@ function hero() {
     <div class="hero-actions">${actionButton('level', previous ? 'Reprendre ' + (generated(target.id) ? 'l’exercice généré' : target.id) : 'Commencer ' + target.id, { value: target.id, className: 'primary' })}${actionButton('formula', 'Formulaire', { className: 'quiet' })}${actionButton('generate', 'Ouvrir le laboratoire')}</div></div>
     <div class="hero-art" aria-hidden="true"><div class="math-strip">${math(L(E(q(-2))), n)}<span>=</span>${math(frac(C(1), poleFactor(q(-2))), n)}</div><canvas id="signal"></canvas></div>
     </section>
-    <section aria-labelledby="campaign"><div class="heading-row"><h2 id="campaign">Premier ordre</h2><span class="muted small">${levels.filter(item => save.completed.includes(item.id)).length} / ${levels.length} résolus</span></div>
-    <div class="levels">${levels.map(item => actionButton('level', `<span class="card-top"><span>${item.id}</span><span class="card-state small">${save.completed.includes(item.id) ? '✓ Résolu' : save.sessions[item.id]?.cursor ? 'En cours' : ''}</span></span><span class="card-title">${item.title}</span><span>${equationHTML(problem(item), n, 'time')}</span>`, { value: item.id, className: 'level-card' })).join('')}</div></section>`;
+    ${campaign('first-order', 'Premier ordre', false)}
+    ${campaign('second-order', 'Second ordre', true)}`;
+}
+
+function campaign(id: string, title: string, second: boolean) {
+  const n = notation();
+  const group = levels.filter(item => Boolean(item.second) === second);
+  return `<section class="campaign-section" aria-labelledby="${id}"><div class="heading-row"><h2 id="${id}">${title}</h2><span class="muted small">${group.filter(item => save.completed.includes(item.id)).length} / ${group.length} résolus</span></div>
+    <div class="levels">${group.map(item => actionButton('level', `<span class="card-top"><span>${item.id}</span><span class="card-state small">${save.completed.includes(item.id) ? '✓ Résolu' : save.sessions[item.id]?.cursor ? 'En cours' : ''}</span></span><span class="card-title">${item.title}</span><span>${equationHTML(problem(item), n, 'time')}</span>`, { value: item.id, className: 'level-card' })).join('')}</div></section>`;
 }
 
 function token(e: Expr, path: Path, unsigned = false, causal = false) {
@@ -184,18 +193,23 @@ function choices(state: State): Local[] {
     if (x.child.kind === 'sum') list.push('linearity');
     else if (x.child.kind === 'fraction' && x.child.top.kind === 'q' && !isC(x.child.top, 1)) list.push('scalar', 'identify');
     else list.push('identify');
-  } else if (x.kind === 'initial') list.push('substitute');
+  } else if (x.kind === 'initial' || x.kind === 'initialSlope') list.push('substitute');
   else if (children(x).length) {
-    const ready = !contains(x, 'L', 'initial', 'I');
+    const ready = !contains(x, 'L', 'initial', 'initialSlope', 'I');
     if (ready) {
       list.push('simplify');
       if (x.kind === 'sum') list.push('factor', 'reorder');
       if (x.kind === 'product' && x.terms.some(e => e.kind === 'sum') || x.kind === 'fraction' && x.top.kind === 'sum') list.push('expand');
-      const algebraic = state.domain === 'laplace' || !contains(x, 't', 'exp') && path.split('.').slice(0, -1)
+      const algebraic = state.domain === 'laplace' || !contains(x, 't', 'exp', 'sin', 'cos') && path.split('.').slice(0, -1)
         .some((_, i, parts) => at(state.equation, parts.slice(0, i + 1).join('.') as Path).kind === 'I');
       if (algebraic && x.kind === 'sum' && contains(x, 'fraction')) list.push('common');
       if (algebraic && x.kind === 'fraction') list.push('split', 'factor-poles', 'cancel-factor');
       else if (algebraic && contains(x, 'power') && !contains(x, 'Y')) list.push('factor-poles');
+      if (algebraic && !contains(x, 'Y')) {
+        for (const kind of ['complete-square', 'center-numerator'] as const) {
+          try { apply(level!, state, { kind, paths: [path] }); list.push(kind); } catch { /* Forme indisponible. */ }
+        }
+      }
     } else if (x.kind === 'product' && x.terms.some(term => term.kind === 'sum')) list.push('expand');
   }
   if (state.domain === 'laplace') {
@@ -226,13 +240,21 @@ function context(state: State) {
     <details id="palette"${paletteOpen || mode() === 'expert' ? ' open' : ''}><summary>Toutes les règles locales</summary><div class="palette">${localOps.map(op).join('')}</div></details>
     </div>`;
 }
+function conditions(n: Notation) {
+  return initialHTML(n, level!.initial) + (level!.second ? ' · ' + initialHTML(n, level!.second.velocity, true) : '');
+}
+
+function conditionText() {
+  return `y(0) = ${level!.initial}` + (level!.second ? ` et y′(0) = ${level!.second.velocity}` : '');
+}
+
 function arena(state: State) {
   const { equation, domain } = state;
   const resolved = domain === 'complete';
   const n = notation();
   return `<section class="workspace" aria-label="Équation à résoudre">
-    <details class="problem" id="problem"${problemOpen ? ' open' : ''}><summary>Énoncé et donnée initiale</summary>
-      <p>${equationHTML(problem(level!), n, 'time')} ${initialHTML(n, level!.initial)} <span class="small">sur t ≥ 0</span></p>
+    <details class="problem" id="problem"${problemOpen ? ' open' : ''}><summary>Énoncé et conditions initiales</summary>
+      <p>${equationHTML(problem(level!), n, 'time')} ${conditions(n)} <span class="small">sur t ≥ 0</span></p>
     </details>
     <div class="arena ${flash}"><div class="arena-scroll" tabindex="0" aria-label="Équation active. Faire défiler horizontalement si nécessaire.">
     ${resolved ? `<div class="equation">${equationHTML(equation, n, domain)}</div>`
@@ -251,7 +273,7 @@ function arena(state: State) {
     ${actionButton('restart', 'Rejouer', { disabled: !session().cursor })}
     ${level!.lab ? actionButton('share', 'Partager') : ''}
     </div>
-    <p class="feedback ${mood}" role="status">${escape(message || (resolved ? 'Équation et condition initiale vérifiées exactement.' : level!.description))}</p>
+    <p class="feedback ${mood}" role="status">${escape(message || (resolved ? 'Équation et données initiales vérifiées exactement.' : level!.description))}</p>
     </section>`;
 }
 function toolbar(state: State) {
@@ -275,8 +297,8 @@ function result(state: State) {
     <p class="muted">${n.causal ? 'Prolongement causal de la solution sur t ≥ 0.' : 'Solution du problème de Cauchy sur t ≥ 0.'}</p>
     <p class="small">${session().hints} indice${session().hints === 1 ? '' : 's'} · ${session().errors} erreur${session().errors === 1 ? '' : 's'}</p>
     <div class="dialog-actions">${actionButton('writing', 'Voir la résolution', { className: 'primary' })}
-    ${actionButton('verification', 'Vérification')}${next ? actionButton('level', 'Exercice suivant', { value: next.id }) : index < 0 ? actionButton('generate', 'Nouvel exercice') : actionButton('home', 'Premier ordre')}</div>
-    </div><figure><canvas id="solution-chart" role="img" aria-label="Courbe de la solution"></canvas><figcaption>${initialHTML(n, level!.initial)} · Courbe de la solution</figcaption></figure></section>`;
+    ${actionButton('verification', 'Vérification')}${next ? actionButton('level', 'Exercice suivant', { value: next.id }) : index < 0 ? actionButton('generate', 'Nouvel exercice') : actionButton('home', 'Campagne')}</div>
+    </div><figure><canvas id="solution-chart" role="img" aria-label="Courbe de la solution"></canvas><figcaption>${conditions(n)} · Courbe de la solution</figcaption></figure></section>`;
 }
 function game() {
   const state = current();
@@ -325,7 +347,7 @@ window.addEventListener('resize', setPlots);
 function practiced(kind: Operation, node?: Expr): Skill | undefined {
   switch (kind) {
     case 'derive': case 'substitute': return 'derivative';
-    case 'evaluate': return node?.kind === 'L' && node.child.kind === 'derivative' ? 'derivative' : 'direct';
+    case 'evaluate': return node?.kind === 'L' && isDerivative(node.child) ? 'derivative' : 'direct';
     case 'split-term': case 'linearity': case 'scalar': return 'linearity';
     case 'identify': return 'inverse';
     case 'split': case 'split-written': return 'fractions';
@@ -364,7 +386,6 @@ function perform(action: Action, modal = false) {
     flash = 'flash-' + (animation[op] ?? 'local');
     mood = 'success';
     message = explain(op, notation(), step.operand ? plain(step.operand, notation()) : '');
-    if (op === 'substitute') message = `On remplace y(0) par ${level!.initial}.`;
     store();
     sound(op === 'validate');
     render();
@@ -408,6 +429,11 @@ function gesture(paths: Path[]): Grip<Action> {
   const state = current();
   const eq = state.equation;
   const n = notation();
+  function preview(path: Path, neutral: number) {
+    const source = sideOf(path);
+    const equation = replace(eq, path, C(neutral));
+    return { side: source, preview: math(equation[source], n) };
+  }
   for (const path of paths) {
     const node = at(eq, path);
     const parent = parentOf(path);
@@ -415,11 +441,11 @@ function gesture(paths: Path[]): Grip<Action> {
     const owner = state.domain === 'laplace' && scalarOwner(eq, path);
     if (owner) {
       return { path, plan: { action: { kind: 'scalar', paths: [owner] }, kind: 'extract',
-        block: owner, caption: 'Glisse le coefficient hors de la transformée.', open: math(node, n) } };
+        block: owner, ...preview(path, 1), caption: 'Glisse le coefficient hors de la transformée.', open: math(node, n) } };
     }
     if (state.domain !== 'laplace' || !parent) continue;
     if (transform && at(eq, transform).kind === 'L' && at(eq, parent).kind === 'sum') {
-      return { path: grip.path, plan: { action: { kind: 'split-term', paths: [path] }, kind: 'extract', block: transform,
+      return { path: grip.path, plan: { action: { kind: 'split-term', paths: [path] }, kind: 'extract', block: transform, ...preview(path, 0),
         caption: 'Tire le terme hors de la somme pour scinder la transformée.', open: math(node, n) } };
     }
     const operation = at(eq, parent).kind === 'product' ? 'transfer-factor'
@@ -427,7 +453,7 @@ function gesture(paths: Path[]): Grip<Action> {
     if (!operation) continue;
     const action: Action = { kind: operation, paths: [path] };
     try { apply(level, state, action); } catch { continue; }
-    return { path: operation === 'transfer-factor' ? path : grip.path, plan: { action, kind: 'cross', block: path,
+    return { path: operation === 'transfer-factor' ? path : grip.path, plan: { action, kind: 'cross', block: path, ...preview(path, operation === 'move' ? 0 : 1),
       open: math(node, n), crossed: operation === 'move' ? math(negative(node), n) : math(frac(C(1), node), n),
       caption: operation === 'move' ? 'Dépose le terme de l’autre côté du signe égal.' : 'Dépose le facteur dans l’autre membre pour diviser.' } };
   }
@@ -459,13 +485,14 @@ function useRule(rule: Local) {
   const node = at(state.equation, paths[0]);
   const n = notation();
   try {
-    if (mode() === 'expert' && paths.length === 1 && (rule === 'split' || rule === 'evaluate' && node.kind === 'L' && node.child.kind === 'derivative')) {
+    if (mode() === 'expert' && paths.length === 1 && (rule === 'split' || rule === 'evaluate' && node.kind === 'L' && isDerivative(node.child))) {
       const kind = rule === 'split' ? 'split-written' : 'derive';
       if (kind === 'split-written') fractionForWorkshop(node, level!);
-      const help = kind === 'derive' ? 'Utilise y0 pour la valeur initiale y(0).' : 'Saisis une somme de fractions. Mets les numérateurs rationnels et les dénominateurs entre parenthèses.';
+      const second = node.kind === 'L' && node.child.kind === 'derivative2';
+      const help = kind === 'derive' ? (second ? 'Utilise y0 pour y(0) et v0 pour y′(0).' : 'Utilise y0 pour la valeur initiale y(0).') : 'Saisis une somme de fractions. Mets les numérateurs rationnels et les dénominateurs entre parenthèses.';
       open(labels[kind], `<div class="equation-readout">${math(node, n)}</div><p>${help}</p>
         <form><label class="field">Expression <input name="construction" class="math-field" maxlength="100" autocomplete="off" spellcheck="false" required></label>
-        ${keys([n.variable, 'Y', 'y0', '−', '+', '/', '(', ')', '²', '×'])}
+        ${keys([n.variable, 'Y', 'y0', ...(second ? ['v0'] : []), '−', '+', '/', '(', ')', '²', '×'])}
         <p class="dialog-error" role="alert"></p><button class="primary" type="submit">Vérifier l’expression</button></form>`);
       bindMathKeys();
       body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
@@ -484,6 +511,12 @@ function useRule(rule: Local) {
       return;
     }
     if (rule === 'identify' && paths.length === 1 && node.kind === 'I' && !isC(node.child, 0)) {
+      const trigonometric = trigonometricModel(node.child);
+      if (trigonometric) {
+        if (trigonometric.cosine.n && trigonometric.sine.n) throw Error('Sélectionne la fraction et scinde le numérateur autour du centre.');
+        identifyTrigonometric(node, paths);
+        return;
+      }
       const repeated = inverseModel(node.child).order > 1;
       const model = repeated ? 'Détermine l’exposant a et le degré k de la puissance tᵏ dans l’original.' : `Détermine l’exposant a dans eᵃᵗ${n.causal ? 'U(t)' : ''}. Pour l’original constant, saisis 0.`;
       open(labels.identify, `<div class="equation-readout">${math(node, n)}</div><p>${model}</p>
@@ -502,15 +535,33 @@ function useRule(rule: Local) {
   } catch (error) { report(error, false, practiced(rule, node)); }
 }
 
+function identifyTrigonometric(node: Expr, paths: Path[]) {
+  open(labels.identify, `<div class="equation-readout">${math(node, notation())}</div>
+    <p>Identifie l’original sous la forme d’un sinus ou d’un cosinus, avec son amplitude et son enveloppe exponentielle.</p>
+    <form><label class="field">Fonction
+      <select name="wave" required><option value="">Choisir</option><option value="sin">Sinus</option><option value="cos">Cosinus</option></select>
+    </label>
+    <label class="field">Exposant a dans eᵃᵗ <input class="math-field" name="rate" maxlength="40" autocomplete="off" required></label>
+    <label class="field">Pulsation ω <input class="math-field" name="frequency" maxlength="40" autocomplete="off" required></label>
+    <label class="field">Amplitude <input class="math-field" name="amplitude" maxlength="40" autocomplete="off" required></label>
+    ${keys(['−', '/'])}<p class="dialog-error" role="alert"></p><button class="primary">Identifier</button></form>`);
+  bindMathKeys();
+  body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget as HTMLFormElement);
+    perform({ kind: 'identify', paths, values: [...data.values()].map(String) }, true);
+  };
+}
+
 function coefficientEntry(node: Expr, paths: Path[]) {
   const n = notation();
       const workshop = fractionForWorkshop(node, level!);
       const fields = workshop.factors.map((_, index) => {
-        const name = String.fromCharCode(65 + index);
+        const name = String.fromCharCode(97 + index);
         return `<label class="field">${name} <input class="math-field" name="${name.toLowerCase()}" maxlength="40" autocomplete="off" placeholder="Entier ou fraction" required></label>`;
       });
       open(labels.split, `<p>Saisis les coefficients exacts de la décomposition. Un terme absent a pour coefficient 0.</p>
-        <div class="equation-readout">${workshopHTML(node, workshop.factors, n)}</div>
+        <div class="equation-readout">${equationHTML(startDecomposition(node, level!).equation, n, 'laplace')}</div>
         <form id="workshop">${fields.join('')}
         ${keys(['−', '/'])}<details><summary>Méthode d’identification</summary><p>Mets le membre droit au même dénominateur, puis compare les numérateurs. Si un facteur est répété, compare aussi les coefficients des puissances restantes.</p></details>
         <p class="dialog-error" role="alert"></p><button class="primary" type="submit">Appliquer les coefficients</button></form>`);
@@ -558,6 +609,15 @@ function useGlobal(op: Global) {
   };
 }
 
+function trigFormulas(n: Notation): Array<['inverse', string, string, string]> {
+  const offset = poleFactor(q(-1));
+  const denominator = sum(pow(offset, 2), C(4));
+  return (['sin', 'cos'] as const).map(wave => ['inverse', wave === 'sin' ? 'Sinus amorti' : 'Cosinus amorti',
+    equationHTML({ left: L(product(E(q(-1)), trig(wave, q(2)))), right: frac(wave === 'sin' ? C(2) : offset, denominator) }, n, 'laplace'),
+    wave === 'sin' ? 'Le numérateur de la formule est la pulsation. Un changement de coefficient modifie l’amplitude.'
+      : 'Le numérateur de la formule est la variable de Laplace décalée, celle qui figure au carré au dénominateur.']);
+}
+
 type FormulaGroup = 'usual' | 'rules' | 'inverse' | 'algebra';
 function formula(group: FormulaGroup = 'usual') {
   if (level && !hasFormula()) return;
@@ -571,7 +631,9 @@ function formula(group: FormulaGroup = 'usual') {
     ['inverse', 'Pôle simple', equationHTML({ left: { kind: 'I', child: frac(C(1), poleFactor(q(-2))) }, right: E(q(-2)) }, { ...n, causal: false }, 'laplace'), n.causal ? 'Pour le prolongement causal, multiplie l’original par U(t).' : 'L’original est défini sur t ≥ 0.', 'identify'],
     ['inverse', 'Pôle répété', equationHTML({ left: L(product(T, E(q(-2)))), right: frac(C(1), pow(poleFactor(q(-2)), 2)) }, n, 'laplace'), `En général, 1/(${v} − a)ᵐ a pour original tᵐ⁻¹eᵃᵗ/(m−1)! sur t ≥ 0.`],
     ['rules', 'Inconnue', equationHTML({ left: L(y), right: Y }, n, 'laplace'), 'Cette égalité définit le symbole de l’inconnue transformée.'],
-    ['rules', 'Dérivée', equationHTML({ left: L(derivative), right: sum(product(S, Y), product(C(-1), initial)) }, n, 'laplace'), 'La valeur initiale est prise à droite. On transforme la dérivée de y sur le demi-axe positif.'],
+    ['rules', 'Dérivée première', equationHTML({ left: L(derivative), right: derivativeFormula() }, n, 'laplace'), 'La valeur initiale est prise à droite.'],
+    ['rules', 'Dérivée seconde', equationHTML({ left: L(derivative2), right: derivativeFormula(true) }, n, 'laplace'), 'La position initiale est multipliée par la variable de Laplace. La vitesse initiale se soustrait directement.'],
+    ...trigFormulas(n),
     ['rules', 'Linéarité', '', 'Sépare les termes d’une somme et sors les coefficients constants. La règle vaut aussi pour la transformée inverse.', 'linearity'],
     ['algebra', 'Éléments simples', '', 'Pour chaque pôle d’ordre m, prévois une fraction pour chacune des puissances du facteur, de 1 à m. Identifie les numérateurs après mise au même dénominateur.', 'split'],
   ];
@@ -624,14 +686,13 @@ function showHistory(writing = false) {
   const snapshot = data.steps.slice(0, data.cursor);
   const title = writing ? 'Résolution rédigée' : 'Étapes de résolution';
   const stepText = (step: Step) => {
-    if (step.action.kind === 'substitute') return `On remplace y(0) par ${level!.initial} dans l’expression choisie.`;
     if (step.action.kind === 'split' && 'values' in step.action && step.action.values) {
-      const entries = step.action.values.map((value, i) => `${String.fromCharCode(65 + i)} = ${value.trim()}`);
+      const entries = step.action.values.map((value, i) => `${String.fromCharCode(97 + i)} = ${value.trim()}`);
       return (step.action.identification ? 'On met au même dénominateur, puis on résout le système d’identification par substitution. ' : 'On identifie les coefficients de la décomposition. ') + entries.join(', ') + '.';
     }
     return explain(step.action.kind, n, step.operand ? plain(step.operand, n) : '');
   };
-  const problemText = `On résout l’équation sur t ≥ 0 avec y(0) = ${level!.initial}.`;
+  const problemText = `On résout l’équation sur t ≥ 0 avec ${conditionText()}.`;
   open(title, `<p>${problemText}</p><div class="equation-readout">${equationHTML(problem(level!), n, 'time')}</div>
     ${snapshot.length ? `<ol class="history">${snapshot.map(step => `<li>
       <p>${escape(stepText(step))}</p>
@@ -642,7 +703,7 @@ function showHistory(writing = false) {
   const fragment = () => {
     const equation = (e: Equation, d: Domain) => `\\[\n${equationTeX(e, n, d)}\n\\]`;
     const sentence = (s: string) => s.replaceAll('≥', 'au moins').replaceAll('−', '-').replaceAll('×', '*').replaceAll('_', '\\_');
-    const introduction = `On résout sur $t\\geq0$ avec $y(0)=${level!.initial}$.`;
+    const introduction = `On résout sur $t\\geq0$ avec $y(0)=${level!.initial}$${level!.second ? ` et $y'(0)=${level!.second.velocity}$` : ''}.`;
     return [introduction, equation(problem(level!), 'time'), ...snapshot.flatMap(step => [
       sentence(stepText(step)), ...(step.intermediate ? [equation(step.intermediate, step.state.domain)] : []),
       ...(step.action.kind === 'validate' ? [] : [equation(step.state.equation, step.state.domain)]),
@@ -669,14 +730,19 @@ function verification() {
   const n = notation();
   const root = oracle(level!, current().equation.right);
   const derivativeExpression = expressionForTime(root.derivative);
+  const acceleration = root.secondDerivative ? expressionForTime(root.secondDerivative) : undefined;
   const tested = {
-    left: sum(product(C(level!.a), derivativeExpression), product(C(level!.b), current().equation.right)),
+    left: sum(product(C(level!.a), acceleration ?? derivativeExpression),
+      level!.second?.damping ? product(C(level!.second.damping), derivativeExpression) : C(0),
+      level!.b ? product(C(level!.b), current().equation.right) : C(0)),
     right: problem(level!).right,
   };
   open('Vérification', `<p>Sur t ≥ 0, on dérive la solution puis on la substitue dans l’équation différentielle.</p>
     <div class="equation-readout">${equationHTML({ left: derivative, right: derivativeExpression }, n, 'time')}</div>
+    ${acceleration ? `<div class="equation-readout">${equationHTML({ left: derivative2, right: acceleration }, n, 'time')}</div>` : ''}
     <div class="equation-readout">${equationHTML(tested, n, 'time')}</div>
-    <p>La valeur en zéro est ${initialHTML(n, level!.initial)}. Chaque terme contenant une puissance positive de t s’annule en zéro.</p>`);
+    <p>À droite de zéro, on retrouve les valeurs ${conditions(n)}.</p>`);
+
 }
 
 function launchLab(form: HTMLFormElement) {
@@ -791,8 +857,20 @@ function lesson(skill: Skill, round = save.mastery[skill]?.attempts ?? 0) {
 function readyToInvert(e: Expr): boolean {
   const [, term] = splitSign(e);
   if (isC(term, 0)) return true;
-  if (term.kind !== 'fraction' || term.top.kind !== 'q') return false;
+  if (term.kind !== 'fraction') return false;
+  if (trigonometricModel(term)) return true;
+  if (term.top.kind !== 'q') return false;
   try { inverseModel(frac(C(1), term.bottom)); return true; } catch { return false; }
+}
+
+function trigonometricModel(e: Expr) {
+  try { return trigInverse(e); } catch { return undefined; }
+}
+
+function needsSquare(e: Expr) {
+  return e.kind === 'fraction' && e.bottom.kind === 'sum'
+    && !e.bottom.terms.some(term => term.kind === 'power' && term.child.kind === 'sum')
+    && Boolean(trigonometricModel(e)?.rate.n);
 }
 
 function hint(manual = true) {
@@ -812,7 +890,7 @@ function hint(manual = true) {
   if (state.domain === 'time') text = 'Applique la transformée directe aux deux membres.';
   else if (state.domain === 'laplace') {
     const transformed = paths.find(([, e]) => e.kind === 'L');
-    const condition = paths.find(([, e]) => e.kind === 'initial');
+    const condition = paths.find(([, e]) => e.kind === 'initial' || e.kind === 'initialSlope');
     if (transformed) {
       const [target, e] = transformed;
       path = target;
@@ -822,15 +900,20 @@ function hint(manual = true) {
     } else if (condition) {
       path = condition[0];
       text = 'Injecte la donnée initiale de l’énoncé.';
-      detail = 'Ouvre les sous-expressions du bloc contenant y(0), puis sélectionne y(0) et Remplacer y(0).';
+      detail = 'Sélectionne y(0) ou y′(0) dans l’équation, puis choisis Remplacer.';
     } else if (equation.left.kind === 'Y') {
-      if (terms(equation.right).every(readyToInvert)) {
+      if (needsSquare(equation.right)) {
+        path = 'right';
+        text = 'Complète le carré au dénominateur pour faire apparaître l’amortissement et la pulsation.';
+        detail = 'Sélectionne la fraction, puis choisis Compléter le carré.';
+      } else if (terms(equation.right).every(readyToInvert)) {
         text = 'Applique la transformée inverse aux deux membres.';
       } else {
         try {
           const { slots } = fractionForWorkshop(equation.right, level!);
           const repeated = slots.some(slot => slot.order > 1);
-          text = repeated ? 'Le dénominateur contient un pôle répété.' : 'Le dénominateur contient plusieurs pôles simples.';
+          text = slots.some(slot => slot.numerator) ? 'Le dénominateur combine un pôle réel et un facteur quadratique.'
+            : repeated ? 'Le dénominateur contient un pôle répété.' : 'Le dénominateur contient plusieurs pôles simples.';
           detail = `Réduis le membre droit, puis ouvre l’atelier Éléments simples et saisis les ${slots.length} coefficients.`;
           path = 'right';
         } catch {
@@ -860,7 +943,21 @@ function hint(manual = true) {
       path = pending[0];
       const expr = pending[1].child;
       if (expr.kind === 'sum') { text = 'Scinde la transformée inverse de la somme.'; detail = 'Sélectionne le bloc de transformée inverse et choisis Scinder la somme.'; }
-      else if (expr.kind === 'fraction' && expr.top.kind === 'q' && !isC(expr.top, 1)) { text = 'Ramène le numérateur à 1 en sortant le coefficient.'; detail = 'Choisis Sortir le coefficient sur le bloc de transformée inverse.'; }
+      else if (needsSquare(expr)) {
+        path = `${pending[0]}.0`;
+        text = 'Complète le carré pour mettre le dénominateur sous la forme usuelle.';
+        detail = 'Sélectionne la fraction à l’intérieur de la transformée inverse, puis Compléter le carré.';
+      } else if (trigonometricModel(expr)) {
+        const model = trigonometricModel(expr)!;
+        if (model.cosine.n && model.sine.n) {
+          path = `${pending[0]}.0`;
+          text = 'Scinde le numérateur en un terme proportionnel à la variable décalée et un terme constant.';
+          detail = 'Sélectionne la fraction, puis Scinder le numérateur autour du centre.';
+        } else {
+          text = 'Identifie le sinus ou le cosinus et détermine son amplitude, sa pulsation et son enveloppe.';
+          detail = 'Sélectionne la transformée inverse, puis Identifier l’original.';
+        }
+      } else if (expr.kind === 'fraction' && expr.top.kind === 'q' && !isC(expr.top, 1)) { text = 'Ramène le numérateur à 1 en sortant le coefficient.'; detail = 'Choisis Sortir le coefficient sur le bloc de transformée inverse.'; }
       else if (readyToInvert(expr)) {
         text = 'Compare la fraction à 1/(s−a)ᵐ pour retrouver l’original.'; detail = 'Sélectionne la transformée inverse, puis Identifier l’original.';
       } else {
