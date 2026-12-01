@@ -160,7 +160,8 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
     else if (parent && pieces.length && parentOf(pieces[0]) === parent && at(current().decomposition.equation, parent).kind === 'sum') pieces.push(path);
     else pieces = [path];
     paint();
-    root.querySelector<HTMLButtonElement>('[data-work-piece= + path + ]')?.focus({ preventScroll: true });
+    Array.from(root.querySelectorAll<HTMLButtonElement>('[data-work-piece]'))
+      .find(button => button.dataset.workPiece === path)?.focus({ preventScroll: true });
   }
   function systemPick(p: Position) {
     const exists = systemPieces.some(item => item.row === p.row && item.side === p.side && item.index === p.index);
