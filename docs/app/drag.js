@@ -3,8 +3,10 @@ const splitTravel = 22;
 function splitSignAt(target, sensor, x, y) {
     return target.closest('[data-sum-grip]') ?? Array.from(sensor.querySelectorAll('[data-sum-grip]')).find(sign => {
         const rect = sign.getBoundingClientRect();
+        const midX = (rect.left + rect.right) / 2;
         const midY = (rect.top + rect.bottom) / 2;
-        return x >= rect.left - 4 && x <= rect.right + 4 && Math.abs(y - midY) <= Math.max(22, rect.height / 2 + 8);
+        return Math.abs(x - midX) <= Math.max(22, rect.width / 2 + 8) &&
+            Math.abs(y - midY) <= Math.max(22, rect.height / 2 + 8);
     });
 }
 let suppressClick = false;
