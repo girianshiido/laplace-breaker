@@ -296,11 +296,11 @@ try {
   await local('evaluate', 'left.0');
   await pick('left.1');
   await local('substitute', 'left.1.2', '.children');
-  await pick('left.1');
-  await local('substitute', 'left.1.1', '.children');
-  await local('scalar', 'left.1');
-  await pick('left.1');
-  await local('evaluate', 'left.1.1', '.children');
+  await pick('left.2');
+  await local('substitute', 'left.2.1', '.children');
+  await local('scalar', 'left.3');
+  await pick('left.3');
+  await local('evaluate', 'left.3.1', '.children');
   await global('divide', 's^2+4');
   await local('simplify', 'left', '.side-controls');
   await local('simplify', 'right', '.side-controls');
