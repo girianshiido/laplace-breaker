@@ -231,11 +231,19 @@ function choices(state: State): Local[] {
       if (algebraic && x.kind === 'fraction' && !containsDelay(x)) list.push('split', 'factor-poles', 'cancel-factor');
       else if (algebraic && contains(x, 'power') && !contains(x, 'Y')) list.push('factor-poles');
       if (algebraic && !contains(x, 'Y')) {
-        for (const kind of ['complete-square', 'center-numerator'] as const) {
-          try { apply(level!, state, { kind, paths: [path] }); list.push(kind); } catch { /* Forme indisponible. */ }
-        }
+        try {
+          apply(level!, state, { kind: 'complete-square', paths: [path] });
+          list.push('complete-square');
+        } catch { /* Forme indisponible. */ }
       }
     } else if (x.kind === 'product' && x.terms.some(term => term.kind === 'sum')) list.push('expand');
+  }
+  const fraction = centerNumeratorPath(state.equation, path);
+  if (fraction && (state.domain === 'laplace' || state.domain === 'inverse')) {
+    try {
+      apply(level!, state, { kind: 'center-numerator', paths: [fraction] });
+      list.push('center-numerator');
+    } catch { /* Forme indisponible. */ }
   }
   if (initialConditionPath(state.equation, path)) list.push('substitute');
   if (scalarOwner(state.equation, path)) list.push('scalar');
@@ -475,6 +483,12 @@ function initialConditionPath(equation: Equation, path: Path): Path | undefined 
   if (index >= 0 && !node.terms.slice(index + 1).some(isInitialCondition)) return `${path}.${index}`;
 }
 
+function centerNumeratorPath(equation: Equation, path: Path): Path | undefined {
+  if (at(equation, path).kind === 'fraction') return path;
+  const parent = parentOf(path);
+  if (parent && path === `${parent}.0` && at(equation, parent).kind === 'fraction') return parent;
+}
+
 function scalarOwner(equation: Equation, path: Path): Path | undefined {
   const parent = parentOf(path);
   const transform = parent && parentOf(parent);
@@ -568,7 +582,8 @@ function useRule(rule: Local) {
   if (!selected.length) { armed = rule; render(); return; }
   const state = current();
   const target = selected.length === 1 && (rule === 'scalar' ? scalarOwner(state.equation, selected[0])
-    : rule === 'substitute' ? initialConditionPath(state.equation, selected[0]) : undefined);
+    : rule === 'substitute' ? initialConditionPath(state.equation, selected[0])
+    : rule === 'center-numerator' ? centerNumeratorPath(state.equation, selected[0]) : undefined);
   const paths = target ? [target] : [...selected];
   const node = at(state.equation, paths[0]);
   const n = notation();
@@ -601,7 +616,7 @@ function useRule(rule: Local) {
     if (rule === 'identify' && paths.length === 1 && node.kind === 'I' && !isC(node.child, 0)) {
       const trigonometric = trigonometricModel(node.child);
       if (trigonometric) {
-        if (trigonometric.cosine.n && trigonometric.sine.n) throw Error('Sélectionne la fraction et scinde le numérateur autour du centre.');
+        if (trigonometric.cosine.n && trigonometric.sine.n) throw Error('Sélectionne le numérateur et choisis Scinder le numérateur autour du centre.');
         identifyTrigonometric(node, paths, trigonometric.degree);
         return;
       }
@@ -1083,9 +1098,9 @@ function hint(manual = true) {
           text = 'Un carré du facteur quadratique et un numérateur proportionnel à la variable décalée indiquent un sinus multiplié par t.';
           detail = 'Sélectionne la transformée inverse, puis Identifier l’original. Le coefficient s’obtient en divisant par deux fois la pulsation.';
         } else if (model.cosine.n && model.sine.n) {
-          path = `${pending[0]}.0`;
+          path = `${pending[0]}.0.0`;
           text = 'Scinde le numérateur en un terme proportionnel à la variable décalée et un terme constant.';
-          detail = 'Sélectionne la fraction, puis Scinder le numérateur autour du centre.';
+          detail = 'Sélectionne le numérateur, puis Scinder le numérateur autour du centre.';
         } else {
           text = 'Identifie le sinus ou le cosinus et détermine son amplitude, sa pulsation et son enveloppe.';
           detail = 'Sélectionne la transformée inverse, puis Identifier l’original.';

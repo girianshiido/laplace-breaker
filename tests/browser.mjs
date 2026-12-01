@@ -501,6 +501,23 @@ try {
   await expanded.waitFor();
   await local('linearity', delayPath);
   assert.equal(await page.locator('.arena [data-delay-grip]').count(), 2);
+  const quadraticDelay = await page.locator('.arena [data-delay-grip]').nth(1).getAttribute('data-delay-grip');
+  assert.ok(quadraticDelay?.endsWith('.0'));
+  const delayedQuadratic = quadraticDelay.slice(0, -2);
+  await local('translate', delayedQuadratic);
+  await pick(delayedQuadratic);
+  await pick(delayedQuadratic + '.0', '.children');
+  const quadraticFraction = delayedQuadratic + '.0.0';
+  await pick(quadraticFraction, '.children');
+  const center = page.locator('.context > .context-buttons [data-value="center-numerator"]');
+  await pick(quadraticFraction + '.1', '.children');
+  assert.equal(await center.count(), 0);
+  await pick(quadraticFraction, '.children');
+  await pick(quadraticFraction + '.0', '.children');
+  await center.tap();
+  const splitNumerator = page.locator(`.arena [data-grip="${quadraticFraction}"]`);
+  assert.equal(await splitNumerator.locator('mfrac').count(), 2);
+  assert.match(await splitNumerator.textContent(), /s\+1/);
 
   // This generated exercise starts with y(0)=4, so substituting creates a signed number.
   await page.goto(url + '#G1-C-3y');
