@@ -1,14 +1,16 @@
 import { eq, q, readQ, rEq } from './exact.js';
-import { C, S, T, E, L, I, Y, derivative, frac, pow, product, sum, poleFactor } from './expression.js';
+import { C, S, T, E, L, I, Y, derivative, derivative2, delay, frac, pow, product, sum, poleFactor } from './expression.js';
 import { equationHTML, math, workshopHTML } from './render.js';
 import { parseOperand } from './operand.js';
-import { firstDerivative } from './construction.js';
+import { derivativeFormula, firstDerivative } from './construction.js';
 import { alone } from './fractions.js';
 export const lessons = {
     causal: { objective: 'Distinguer une fonction sur le demi-axe positif de son prolongement causal.', property: 'U(t) vaut zéro pour t < 0 et un pour t > 0. Masquer U(t) change la présentation sur le demi-axe positif. Un échelon retardé garde son rôle dans le signal.' },
     direct: { objective: 'Construire la transformée d’une exponentielle.', property: 'Pour une exponentielle de taux a, le dénominateur est la variable de Laplace moins a.' },
     linearity: { objective: 'Scinder une somme et conserver les coefficients, y compris les signes.', property: 'La transformée d’une somme est la somme des transformées. Les coefficients constants peuvent sortir de la transformée.' },
     derivative: { objective: 'Construire la transformée de la dérivée et vérifier la place de la valeur initiale.', property: 'Multiplie la transformée de l’inconnue par la variable de Laplace, puis soustrais la valeur à droite en zéro.' },
+    derivative2: { objective: 'Construire la transformée de la dérivée seconde puis appliquer les deux données initiales.', property: 'La position initiale est multipliée par la variable de Laplace. La vitesse initiale se soustrait directement.' },
+    translation: { objective: 'Retrouver un original décalé dans le temps.', property: 'On lit le retard dans le facteur exponentiel. On décale la fonction et on conserve l’échelon U(t−τ).' },
     inverse: { objective: 'Reconnaître l’exposant et la puissance de t dans un original.', property: 'Le signe de a vient du facteur écrit avec une soustraction. Pour un pôle d’ordre m, la puissance de t est m−1 et son coefficient inclut 1/(m−1)!.' },
     algebra: { objective: 'Isoler l’inconnue transformée en conservant l’équivalence.', property: 'Une addition, soustraction, multiplication ou division licite s’applique aux deux membres. Un diviseur doit être non nul sur le domaine de calcul.' },
     fractions: { objective: 'Écrire une identité exacte entre une fraction et ses éléments simples.', property: 'La mise au même dénominateur donne une identité de numérateurs. Un pôle d’ordre m donne un terme pour chacune des puissances du facteur, de 1 à m.' },
@@ -68,6 +70,29 @@ export function challengeFor(skill, n, round) {
             question: shown(L(derivative)), example: formula(Y, L({ kind: 'y' })),
             fields: [expression('Formule')],
             check: values => { firstDerivative(values[0], v); return 'Exact. La donnée initiale se soustrait, même lorsqu’elle est négative.'; },
+        };
+        case 'derivative2': return {
+            prompt: 'Écris la formule générale avec y0 et v0 pour y(0) et y′(0). Puis donne le coefficient de ' + v + ' et la constante quand y(0)=−' + r + ' et y′(0)=' + (r - 1) + '.',
+            question: shown(L(derivative2)), example: formula(L(derivative2), derivativeFormula(true)),
+            fields: [expression('Formule générale'), scalar('Coefficient de ' + v, 'linear'), scalar('Constante', 'constant')],
+            check: values => {
+                firstDerivative(values[0], v, true);
+                require(values[1], q(r), 'Soustraire une position initiale négative donne un coefficient positif.');
+                require(values[2], q(1 - r), 'La constante est l’opposé de la vitesse initiale.');
+                return 'Exact. La position et la vitesse initiales interviennent à des degrés différents.';
+            },
+        };
+        case 'translation': return {
+            prompt: 'Écris les paramètres de l’original sous la forme U(t−τ)(t−τ)ᵏexp(a(t−τ)).',
+            question: shown(I(delay('delayS', q(r), frac(C(1), pow(poleFactor(q(-r - 1)), 2))))),
+            example: formula(I(delay('delayS', q(1), frac(C(1), poleFactor(q(-2))))), delay('delayT', q(1), E(q(-2)))),
+            fields: [scalar('Retard τ', 'delay'), scalar('Exposant a', 'root'), scalar('Puissance k', 'degree')],
+            check: values => {
+                require(values[0], q(r), 'Lis le retard dans l’exposant du facteur de translation.');
+                require(values[1], q(-r - 1), 'Le taux a s’obtient à partir du facteur du dénominateur.');
+                require(values[2], q(1), 'Le pôle double correspond à une puissance 1.');
+                return 'Exact. Le facteur de retard décale à la fois l’original et l’échelon.';
+            },
         };
         case 'inverse': return {
             prompt: 'L’original est de la forme tᵏ eᵃᵗ. Donne a et k.',

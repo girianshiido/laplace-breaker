@@ -29,6 +29,18 @@ export const levels = [
     { id: 'FO10', title: 'Réponse libre et retard', description: 'Identifie séparément le régime libre et la réponse à la commande retardée.', a: 1, b: 2, forcing: { kind: 'steps', steps: [{ at: 1, height: 3 }] }, initial: 1 },
     { id: 'SO09', title: 'Oscillations après la commande', description: 'Complète le carré dans la fraction retardée et vérifie le raccordement des deux données.', a: 1, b: 2, forcing: { kind: 'steps', steps: [{ at: 3, height: 1 }] }, initial: 0, second: { damping: 2, velocity: 0 } },
     { id: 'BDL', title: 'Une commande qui s’arrête', description: 'Superpose deux réponses retardées pour modéliser une commande qui s’allume puis s’éteint.', a: 1, b: 2, forcing: { kind: 'steps', steps: [{ at: 1, height: 3 }, { at: 3, height: -3 }] }, initial: 0 },
+    { id: 'AP01', title: 'Circuit RC sous rampe', description: 'Utilise le pôle double en zéro pour retrouver une tension qui suit la rampe.',
+        context: 'La tension d’entrée d’un circuit RC croît linéairement. On note y(t) la tension aux bornes du condensateur. Il est initialement déchargé.',
+        a: 1, b: 2, forcing: { kind: 'ramp', scale: 2 }, initial: 0 },
+    { id: 'AP02', title: 'Circuit RLC apériodique critique', description: 'Reconnais que le coefficient du terme associé au pôle simple peut être nul.',
+        context: 'Un circuit RLC série est soumis à une tension constante. On note y(t) la tension du condensateur. Elle part de sa valeur d’équilibre avec une pente négative.',
+        a: 1, b: 1, forcing: 1, initial: 1, second: { damping: 2, velocity: -1 } },
+    { id: 'AP03', title: 'Masse, ressort et amortisseur', description: 'Complète le carré et retrouve l’oscillation provoquée par une vitesse initiale non nulle.',
+        context: 'Une masse reliée à un ressort et à un amortisseur passe par l’équilibre à l’instant initial. On note y(t) son déplacement signé.',
+        a: 2, b: 10, forcing: 0, initial: 0, second: { damping: 4, velocity: 2 } },
+    { id: 'BAP', title: 'Commutation dans un circuit RLC', description: 'Combine un régime libre oscillant et une réponse déclenchée à t = 2.',
+        context: 'La tension d’entrée d’un circuit RLC passe de 0 à 2 à l’instant t = 2. On note y(t) la tension du condensateur, dont l’état initial est non nul.',
+        a: 1, b: 2, forcing: { kind: 'steps', steps: [{ at: 2, height: 2 }] }, initial: 1, second: { damping: 2, velocity: -1 } },
 ];
 export const worlds = [
     { id: 'first-order', title: 'Premier ordre', exercises: ['FO01', 'FO02', 'FO03', 'FO04', 'FO11', 'FO12', 'BFO'] },
@@ -36,6 +48,7 @@ export const worlds = [
     { id: 'second-order', title: 'Second ordre', exercises: ['SO01', 'SO02', 'SO05', 'SO06', 'SO07', 'SO11', 'BSO'] },
     { id: 'oscillations', title: 'Les oscillations', exercises: ['SO03', 'SO04', 'SO10', 'BOS'] },
     { id: 'retards', title: 'Les signaux retardés', exercises: ['FO09', 'FO10', 'SO09', 'BDL'] },
+    { id: 'applications', title: 'Applications', exercises: ['AP01', 'AP02', 'AP03', 'BAP'] },
 ].map(({ id, title, exercises }) => ({
     id, title, exercises: exercises.map(code => levels.find(level => level.id === code)),
 }));
