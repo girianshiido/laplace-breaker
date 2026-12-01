@@ -70,7 +70,10 @@ function expression(f: Format, e: Expr, notation: Notation, offset?: Q): string 
     case 'delayT': return shifted(f, e.child, e.shift, amount => expression(f, e.child, notation, amount));
     case 's': return mi(f, notation.variable);
     case 't': return factorTime;
-    case 'Y': return func(f, 'Y', notation.variable);
+    case 'Y': {
+      if (f !== 'html' || notation.variable !== 's') return func(f, 'Y', notation.variable);
+      return '<mi>Y</mi><mrow><mo class="short-paren" stretchy="false">(</mo><mi>s</mi><mo class="short-paren" stretchy="false">)</mo></mrow>';
+    }
     case 'y': return func(f, 'y', 't');
     case 'initial': return mi(f, 'y') + paren(f, mn(f, '0'));
     case 'initialSlope': return mi(f, f === 'html' ? 'y′' : "y'") + paren(f, mn(f, '0'));
