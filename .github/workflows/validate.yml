@@ -26,7 +26,12 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: git diff --exit-code -- docs/
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+        if: github.ref_name != 'validation/0.9.1'
+      - name: Installer le navigateur
+        timeout-minutes: 4
+        run: |
+          echo 'Acquire::Retries "1"; Acquire::http::Timeout "15"; Acquire::https::Timeout "15";' | sudo tee /etc/apt/apt.conf.d/99-playwright-timeouts
+          npx playwright install --with-deps ${{ matrix.browser }} || npx playwright install --with-deps ${{ matrix.browser }}
       - name: Vérifier les parcours tactiles et le hors-ligne
         env:
           LAPLACE_BROWSER: ${{ matrix.browser }}
@@ -39,3 +44,22 @@ jobs:
             sleep 1
           done
           npm run test:browser
+
+  build-assets:
+    if: github.ref_name == 'validation/0.9.1'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: npm run build
+      - run: npm test
+      - name: Conserver le build validé sur la branche de test
+        run: |
+          git add -- docs/
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Build Laplace Breaker 0.9.1 for Pages'
+          git push origin HEAD:refs/heads/validation/0.9.1
