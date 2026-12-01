@@ -142,9 +142,10 @@ try {
   await press('lesson', 'fractions');
   await page.locator('#example-decomposition').tap();
   const work = command => page.locator(`[data-work="${command}"]`).tap();
-  const piece = path => page.locator(`.workshop-fraction [data-grip="${path}"]`).tap();
+  const piece = path => page.locator(`.workshop-fraction [data-work-piece="${path}"]`).tap();
   await piece('right.0');
   await piece('right.1');
+  assert.equal(await page.locator('.workshop-hit[aria-pressed=true]').count(), 2);
   await work('join');
   await piece('right.0.0');
   await work('expand');

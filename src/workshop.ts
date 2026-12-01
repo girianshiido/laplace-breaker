@@ -39,6 +39,8 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
   let error = false;
   const controller = new AbortController();
   const { signal } = controller;
+  let hitObserver: ResizeObserver | undefined;
+  signal.addEventListener('abort', () => hitObserver?.disconnect(), { once: true });
   dialog.addEventListener('close', () => controller.abort(), { once: true });
 
   const text = (value: string, faulty = false) => { feedback = value; error = faulty; };
@@ -49,7 +51,7 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
     if (!path.startsWith('right')) return false;
     const eq = current().decomposition.equation;
     const parent = parentOf(path);
-    if (!parent) return true;
+    if (!parent) return false;
     return at(eq, parent).kind === 'sum' || node.kind === 'product' && path === 'right.0';
   }
   function algebraChoices() {
@@ -104,7 +106,40 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
     }
     return controls + action('complete', 'Vérifier le système', false, true);
   }
+  function attachFractionButtons() {
+    const area = root.querySelector<HTMLElement>('.workshop-interactive');
+    if (!area) return;
+    const eq = current().decomposition.equation;
+    const pairs = [...area.querySelectorAll('[data-grip]')].map(mark => {
+      const path = mark.getAttribute('data-grip') as Path;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'workshop-hit';
+      button.dataset.workPiece = path;
+      button.setAttribute('aria-label', mark.textContent || at(eq, path).kind);
+      button.setAttribute('aria-pressed', String(pieces.includes(path)));
+      area.append(button);
+      return { mark, button };
+    });
+    const align = () => {
+      const base = area.getBoundingClientRect();
+      for (const { mark, button } of pairs) {
+        const rect = mark.getBoundingClientRect();
+        const height = Math.max(34, rect.height);
+        button.style.left = rect.left - base.left + 'px';
+        button.style.top = rect.top - base.top - (height - rect.height) / 2 + 'px';
+        button.style.width = rect.width + 'px';
+        button.style.height = height + 'px';
+      }
+    };
+    align();
+    hitObserver = new ResizeObserver(align);
+    hitObserver.observe(area);
+    const math = area.querySelector('math');
+    if (math) hitObserver.observe(math);
+  }
   function paint() {
+    hitObserver?.disconnect();
     const { decomposition, rows } = current();
     const eq = decomposition.equation;
     root.innerHTML = rows
@@ -113,10 +148,11 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
          <div class="lesson-controls">${systemChoices()}</div>`
       : `<p>Sélectionne les fractions, puis mets-les au même dénominateur. Développe le numérateur et factorise les termes de même degré.</p>
          <div class="equation-readout workshop-fraction" aria-label="Décomposition à construire">
-           ${math(eq.left, notation)} <span class="equal" aria-hidden="true">=</span> ${playMath(eq.right, notation, 'right', { mark: clickable, selected: pieces, keyboard: true })}
+           ${math(eq.left, notation)} <span class="equal" aria-hidden="true">=</span> <span class="workshop-interactive">${playMath(eq.right, notation, 'right', { mark: clickable, selected: pieces })}</span>
          </div><div class="lesson-controls">${algebraChoices()}</div>`;
     root.insertAdjacentHTML('beforeend', `<p class="dialog-error${error ? '' : ' workshop-feedback'}" role="status">${escape(feedback)}</p>
       <div class="dialog-actions">${action('undo', 'Annuler', snapshots.length < 2)}${alternative ? action('alternative', 'Saisir les coefficients') : ''}</div>`);
+    attachFractionButtons();
   }
   function workPick(path: Path) {
     const parent = parentOf(path);
@@ -124,7 +160,7 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
     else if (parent && pieces.length && parentOf(pieces[0]) === parent && at(current().decomposition.equation, parent).kind === 'sum') pieces.push(path);
     else pieces = [path];
     paint();
-    Array.from(root.querySelectorAll<HTMLElement>('[data-grip]')).find(el => el.getAttribute('data-grip') === path)?.focus();
+    root.querySelector<HTMLButtonElement>('[data-work-piece= + path + ]')?.focus({ preventScroll: true });
   }
   function systemPick(p: Position) {
     const exists = systemPieces.some(item => item.row === p.row && item.side === p.side && item.index === p.index);
@@ -212,16 +248,8 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
     }
     const token = target.closest<HTMLButtonElement>('[data-row][data-value]');
     if (token) { systemPick(fromPath(token.closest<HTMLElement>('[data-system-row]')!, token.dataset.value as Path)); return; }
-    const path = target.closest('[data-grip]')?.getAttribute('data-grip') as Path | undefined;
-    if (path && !current().rows) workPick(path);
-  }, { signal });
-  root.addEventListener('keydown', event => {
-    const target = event.target as Element;
-    const path = target.getAttribute('data-grip') as Path | null;
-    if (path && !current().rows && (event.key === 'Enter' || event.key === ' ')) {
-      event.preventDefault();
-      workPick(path);
-    }
+    const piece = target.closest<HTMLButtonElement>('[data-work-piece]');
+    if (piece && !current().rows) workPick(piece.dataset.workPiece as Path);
   }, { signal });
   paint();
 }
