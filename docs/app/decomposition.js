@@ -1,4 +1,4 @@
-import { one, zero, isZero, pDivide, pEq, pMul, rf } from './exact.js';
+import { one, zero, isZero, pDivide, pEq, pMul, rf, readQ, rEq } from './exact.js';
 import { at, parentOf, replace, terms, frac, sum, product, C, S, pow, polyExpr, same, isC } from './expression.js';
 import { alone, fractionForWorkshop } from './fractions.js';
 export const parameter = (index) => ({ kind: 'parameter', index });
@@ -30,6 +30,15 @@ export function decompositionTerms(slots, factors, coefficients) {
             return [];
         return isC(coefficients[i], 0) ? [] : [frac(coefficients[i], factors[i])];
     });
+}
+export function decomposeFraction(source, values, level) {
+    const { value, slots, factors } = fractionForWorkshop(source, level);
+    if (values.length !== slots.length)
+        throw Error('Renseigne tous les coefficients du gabarit.');
+    const result = sum(...decompositionTerms(slots, factors, values.map(value => C(readQ(value)))));
+    if (!rEq(value, alone(result)))
+        throw Error('Les coefficients ne redonnent pas la fraction initiale. Vérifie le numérateur après mise au même dénominateur.');
+    return result;
 }
 export function startDecomposition(source, level) {
     const { value, slots, factors } = fractionForWorkshop(source, level);

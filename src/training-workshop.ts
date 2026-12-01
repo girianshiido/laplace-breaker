@@ -1,5 +1,7 @@
+import { decomposeFraction, startDecomposition } from './decomposition.js';
+import { centerNumerator } from './fractions.js';
 import { q, times, readQ } from './exact.js';
-import { type Expr, type Path, C, S, children, delay, frac, poleFactor, pow, product, replace, sum } from './expression.js';
+import { type Expr, type Path, C, S, I, children, delay, frac, poleFactor, pow, product, replace, sum } from './expression.js';
 import { extract, linearity } from './engine.js';
 import { spectrumEqual, spectralConstant } from './spectrum.js';
 import { parseOperand } from './operand.js';
@@ -8,9 +10,9 @@ import { timeTerms } from './time.js';
 
 interface Snapshot { expression: Expr; explanation?: string }
 export interface TransformWorkshop { steps: Snapshot[]; selected?: Path }
-type Rule = 'linearity' | 'scalar' | 'translate';
-const ruleLabels: Record<Rule, string> = { linearity: 'Scinder la somme', scalar: 'Sortir le coefficient', translate: 'Appliquer la translation' };
-const rules = ['linearity', 'scalar', 'translate'] as const;
+type Rule = 'linearity' | 'scalar' | 'translate' | 'center';
+const ruleLabels: Record<Rule, string> = { linearity: 'Scinder la somme', scalar: 'Sortir le coefficient', translate: 'Appliquer la translation', center: 'Scinder le numérateur' };
+const rules = ['linearity', 'scalar', 'translate', 'center'] as const;
 
 export const startTransformWorkshop = (expression: Expr): TransformWorkshop => ({ steps: [{ expression }] });
 const snapshot = (workshop: TransformWorkshop) => workshop.steps.at(-1)!;
@@ -45,6 +47,10 @@ function record(workshop: TransformWorkshop, path: Path, result: Expr, explanati
 function rewrite(node: Expr, rule: Rule): Expr {
   if (rule === 'linearity') return linearity(node);
   if (rule === 'scalar') return extract(node);
+  if (rule === 'center') {
+    if (node.kind !== 'I') throw Error('Sélectionne une transformée inverse.');
+    return I(centerNumerator(node.child));
+  }
   if (node.kind === 'L' && node.child.kind === 'delayT') return delay('delayS', node.child.shift, { kind: 'L', child: node.child.child });
   if (node.kind === 'I' && node.child.kind === 'delayS') return delay('delayT', node.child.shift, { kind: 'I', child: node.child.child });
   throw Error('Sélectionne un bloc contenant un retard.');
@@ -57,7 +63,24 @@ export function rewriteTransformWorkshop(workshop: TransformWorkshop, rule: Rule
   return record(workshop, block.path, result, rule === 'linearity'
     ? 'Par linéarité, on traite les termes séparément.'
     : rule === 'scalar' ? 'Le coefficient constant multiplie la transformée du bloc.'
+    : rule === 'center' ? 'Le numérateur est scindé pour faire apparaître les termes en sinus et en cosinus.'
     : 'La translation relie l’échelon retardé au facteur exponentiel.');
+}
+
+export function workshopDecomposition(workshop: TransformWorkshop) {
+  const node = active(workshop)?.node;
+  if (node?.kind !== 'I' || node.child.kind !== 'fraction') return;
+  try {
+    const initial = startDecomposition(node.child);
+    if (node.child.top.kind === 'q' && initial.slots.slice(1).every(slot => slot.order > 1)) return;
+    return initial;
+  } catch { return undefined; }
+}
+
+export function applyWorkshopDecomposition(workshop: TransformWorkshop, values: readonly string[]) {
+  const block = active(workshop);
+  if (block?.node.kind !== 'I') throw Error('Sélectionne une fraction à inverser.');
+  return record(workshop, block.path, I(decomposeFraction(block.node.child, values)), 'La décomposition en éléments simples est vérifiée.');
 }
 
 export function laplaceOf(e: Expr) {
@@ -136,7 +159,8 @@ export function transformWorkshopMarkup(workshop: TransformWorkshop, notation: N
       return true;
     } catch { return false; }
   });
-  const commands = available.map(rule => button('workshop-rule', ruleLabels[rule], rule)).join('');
+  const commands = available.map(rule => button('workshop-rule', ruleLabels[rule], rule)).join('') +
+    (workshopDecomposition(workshop) ? button('workshop-decompose', 'Décomposer en éléments simples') : '');
   const panel = selected
     ? '<div class="lesson-controls transform-blocks" aria-label="Transformées à calculer">' + choices + '</div>' +
       '<div class="lesson-controls">' + commands + '</div>' +

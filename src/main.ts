@@ -1,6 +1,6 @@
 import {
   type TransformWorkshop, checkTransformBlock, selectTransformBlock, startTransformWorkshop,
-  transformWorkshopDone, rewriteTransformWorkshop, undoTransformWorkshop,
+  transformWorkshopDone, rewriteTransformWorkshop, undoTransformWorkshop, applyWorkshopDecomposition, workshopDecomposition,
 } from './training-workshop.js';
 import { type Direction, transformTraining, trainingCount, trainingQuestion, verifyTransform } from './training.js';
 import { containsDelay, spectralConstant, hasSpectralOffset } from './spectrum.js';
@@ -578,7 +578,7 @@ function useRule(rule: Local) {
       const initial = startDecomposition(node, level!);
       open('Décomposition en éléments simples', '<div id="decomposition"></div>');
       mountWorkshop({ root: body.querySelector('#decomposition')!, dialog, notation: n, initial,
-        alternative: () => coefficientEntry(node, paths),
+        alternative: () => coefficientEntry(initial, values => perform({ kind: 'split', paths, values }, true)),
         onFinish: values => perform({ kind: 'split', paths, values, identification: true }, true) });
       return;
     }
@@ -625,24 +625,44 @@ function identifyTrigonometric(node: Expr, paths: Path[]) {
   };
 }
 
-function coefficientEntry(node: Expr, paths: Path[]) {
-  const n = notation();
-      const workshop = fractionForWorkshop(node, level!);
-      const fields = workshop.factors.map((_, index) => {
-        const name = String.fromCharCode(97 + index);
-        return `<label class="field">${name} <input class="math-field" name="${name.toLowerCase()}" maxlength="40" autocomplete="off" placeholder="Entier ou fraction" required></label>`;
-      });
-      open(labels.split, `<p>Saisis les coefficients exacts de la décomposition. Un terme absent a pour coefficient 0.</p>
-        <div class="equation-readout">${equationHTML(startDecomposition(node, level!).equation, n, 'laplace')}</div>
-        <form id="workshop">${fields.join('')}
-        ${keys(['−', '/'])}<details><summary>Méthode d’identification</summary><p>Mets le membre droit au même dénominateur, puis compare les numérateurs. Si un facteur est répété, compare aussi les coefficients des puissances restantes.</p></details>
-        <p class="dialog-error" role="alert"></p><button class="primary" type="submit">Appliquer les coefficients</button></form>`);
-      bindMathKeys();
-      body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget as HTMLFormElement);
-        perform({ kind: 'split', paths, values: [...data.values()].map(String) }, true);
-      };
+function coefficientEntry(initial: ReturnType<typeof startDecomposition>, accept: (values: string[]) => void) {
+  const fields = initial.slots.map((_, index) => {
+    const name = String.fromCharCode(97 + index);
+    return `<label class="field">${name} <input class="math-field" name="${name}" maxlength="40" autocomplete="off" placeholder="Entier ou fraction" required></label>`;
+  });
+  open(labels.split, `<p>Saisis les coefficients exacts de la décomposition. Un terme absent a pour coefficient 0.</p>
+    <div class="equation-readout">${equationHTML(initial.equation, notation(), 'laplace')}</div>
+    <form id="workshop">${fields.join('')}
+    ${keys(['−', '/'])}<details><summary>Méthode d’identification</summary><p>Mets le membre droit au même dénominateur, puis compare les numérateurs. Si un facteur est répété, compare aussi les coefficients des puissances restantes.</p></details>
+    <p class="dialog-error" role="alert"></p><button class="primary" type="submit">Appliquer les coefficients</button></form>`);
+  bindMathKeys();
+  body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget as HTMLFormElement);
+    accept([...data.values()].map(String));
+  };
+}
+
+function showTrainingDecomposition() {
+  const work = transformWork;
+  if (!work) return;
+  const initial = workshopDecomposition(work);
+  if (!initial) return;
+  const accept = (values: string[]) => {
+    if (transformWork !== work) return;
+    try {
+      transformWork = applyWorkshopDecomposition(work, values);
+      dialog.close();
+      render();
+    } catch (error) {
+      const status = body.querySelector<HTMLElement>('[role=alert]');
+      if (!status) throw error;
+      status.textContent = error instanceof Error ? error.message : String(error);
+    }
+  };
+  open('Décomposition en éléments simples', '<div id="decomposition"></div>');
+  mountWorkshop({ root: body.querySelector('#decomposition')!, dialog, notation: notation(), initial,
+    alternative: () => coefficientEntry(initial, accept), onFinish: accept });
 }
 
 function exampleDecomposition() {
@@ -1101,8 +1121,11 @@ app.addEventListener('click', event => {
         render();
       }
       break;
+    case 'workshop-decompose':
+      showTrainingDecomposition();
+      break;
     case 'workshop-rule':
-      if (transformWork && (value === 'linearity' || value === 'scalar' || value === 'translate')) {
+      if (transformWork && (value === 'linearity' || value === 'scalar' || value === 'translate' || value === 'center')) {
         transformWork = rewriteTransformWorkshop(transformWork, value);
         render();
       }
