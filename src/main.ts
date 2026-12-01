@@ -216,8 +216,7 @@ function choices(state: State): Local[] {
     else if (x.child.kind === 'delayS') list.push('translate');
     else if (x.child.kind === 'fraction' && x.child.top.kind === 'q' && !isC(x.child.top, 1)) list.push('scalar', 'identify');
     else list.push('identify');
-  } else if (x.kind === 'initial' || x.kind === 'initialSlope') list.push('substitute');
-  else if (children(x).length) {
+  } else if (children(x).length) {
     const ready = !contains(x, 'L', 'initial', 'initialSlope', 'I');
     if (ready) {
       list.push('simplify');
@@ -235,6 +234,7 @@ function choices(state: State): Local[] {
       }
     } else if (x.kind === 'product' && x.terms.some(term => term.kind === 'sum')) list.push('expand');
   }
+  if (initialConditionPath(state.equation, path)) list.push('substitute');
   if (scalarOwner(state.equation, path)) list.push('scalar');
   if (state.domain === 'laplace') {
     const parent = parentOf(path);
@@ -460,6 +460,18 @@ function pick(path: Path) {
   render();
 }
 
+function isInitialCondition(node: Expr) {
+  return node.kind === 'initial' || node.kind === 'initialSlope';
+}
+
+function initialConditionPath(equation: Equation, path: Path): Path | undefined {
+  const node = at(equation, path);
+  if (isInitialCondition(node)) return path;
+  if (node.kind !== 'product') return;
+  const index = node.terms.findIndex(isInitialCondition);
+  if (index >= 0 && node.terms.findLastIndex(isInitialCondition) === index) return `${path}.${index}`;
+}
+
 function scalarOwner(equation: Equation, path: Path): Path | undefined {
   const parent = parentOf(path);
   const transform = parent && parentOf(parent);
@@ -552,8 +564,9 @@ function useRule(rule: Local) {
   if (armed === rule && !selected.length) { armed = undefined; render(); return; }
   if (!selected.length) { armed = rule; render(); return; }
   const state = current();
-  const owner = rule === 'scalar' && selected.length === 1 ? scalarOwner(state.equation, selected[0]) : undefined;
-  const paths = owner ? [owner] : [...selected];
+  const target = selected.length === 1 && (rule === 'scalar' ? scalarOwner(state.equation, selected[0])
+    : rule === 'substitute' ? initialConditionPath(state.equation, selected[0]) : undefined);
+  const paths = target ? [target] : [...selected];
   const node = at(state.equation, paths[0]);
   const n = notation();
   try {
@@ -1172,6 +1185,7 @@ app.addEventListener('click', event => {
       const owner = !armed && grip ? scalarOwner(current().equation, grip) : undefined;
       if (owner) perform({ kind: 'scalar', paths: [owner] });
       else if (part && part !== value) pick(part);
+      else if (grip && isInitialCondition(at(current().equation, grip))) pick(grip);
       else if (grip && value && selected.includes(value as Path) && grip.startsWith(value + '.')) {
         const path = grip.split('.').slice(0, value.split('.').length + 2).join('.') as Path;
         pick(path);
