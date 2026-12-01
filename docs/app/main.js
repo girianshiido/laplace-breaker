@@ -224,9 +224,9 @@ function choices(state) {
         else if (x.kind === 'product' && x.terms.some(term => term.kind === 'sum'))
             list.push('expand');
     }
+    if (scalarOwner(state.equation, path))
+        list.push('scalar');
     if (state.domain === 'laplace') {
-        if (scalarOwner(state.equation, path))
-            list.push('scalar');
         const parent = parentOf(path);
         if (parent === sideOf(path) && state.equation[parent].kind === 'sum')
             list.push('move');
@@ -375,7 +375,7 @@ function practiced(kind, node) {
         case 'identify': return 'inverse';
         case 'split':
         case 'split-written': return 'fractions';
-        case 'validate': return 'order1';
+        case 'validate': return level?.second ? 'order2' : 'order1';
         case 'add':
         case 'subtract':
         case 'multiply':
@@ -387,6 +387,8 @@ function practiced(kind, node) {
         case 'factor-poles':
         case 'common':
         case 'cancel-factor':
+        case 'complete-square':
+        case 'center-numerator':
         case 'simplify':
         case 'expand':
         case 'expand-clean': return 'algebra';
@@ -463,9 +465,16 @@ function scalarOwner(equation, path) {
     const transform = parent && parentOf(parent);
     if (!parent || !transform || !path.endsWith('.0'))
         return undefined;
-    if (at(equation, path).kind !== 'q' || at(equation, parent).kind !== 'product')
+    const scalar = at(equation, path);
+    if (scalar.kind !== 'q')
         return undefined;
-    return at(equation, transform).kind === 'L' ? transform : undefined;
+    const inner = at(equation, parent);
+    const wrapper = at(equation, transform);
+    if ((wrapper.kind !== 'L' && wrapper.kind !== 'I') || wrapper.child !== inner)
+        return undefined;
+    if (inner.kind === 'product')
+        return transform;
+    return wrapper.kind === 'I' && inner.kind === 'fraction' && !isC(scalar, 1) ? transform : undefined;
 }
 function gesture(paths) {
     const grip = { path: paths[0] };
@@ -483,7 +492,7 @@ function gesture(paths) {
         const node = at(eq, path);
         const parent = parentOf(path);
         const transform = parent && parentOf(parent);
-        const owner = state.domain === 'laplace' && scalarOwner(eq, path);
+        const owner = scalarOwner(eq, path);
         if (owner) {
             return { path, plan: { action: { kind: 'scalar', paths: [owner] }, kind: 'extract',
                     block: owner, ...preview(path, 1), caption: 'Glisse le coefficient hors de la transformée.', open: math(node, n) } };
@@ -694,7 +703,7 @@ function formula(group = 'usual') {
         ['rules', 'Dérivée seconde', equationHTML({ left: L(derivative2), right: derivativeFormula(true) }, n, 'laplace'), 'La position initiale est multipliée par la variable de Laplace. La vitesse initiale se soustrait directement.'],
         ...trigFormulas(n),
         ['rules', 'Linéarité', '', 'Sépare les termes d’une somme et sors les coefficients constants. La règle vaut aussi pour la transformée inverse.', 'linearity'],
-        ['algebra', 'Éléments simples', '', 'Pour chaque pôle d’ordre m, prévois une fraction pour chacune des puissances du facteur, de 1 à m. Identifie les numérateurs après mise au même dénominateur.', 'split'],
+        ['algebra', 'Éléments simples', '', 'Pour un pôle réel d’ordre m, prévois une fraction à numérateur constant pour chaque puissance du facteur, de 1 à m. Pour un facteur quadratique irréductible simple, écris un numérateur affine. Identifie les coefficients après mise au même dénominateur.', 'split'],
     ];
     open('Formulaire', `<div class="lesson-controls" aria-label="Rubriques du formulaire">${Object.entries(tabs).map(([id, name]) => `<button type="button" data-formula-group="${id}" aria-pressed="${group === id}" class="${group === id ? 'primary' : ''}">${name}</button>`).join('')}</div>
     ${group === 'usual' ? `<p>Sur le demi-axe positif, la transformée unilatérale est ${integralMarkup(n)}. Pour une fonction continue par morceaux et d’ordre exponentiel, elle existe lorsque Re(${v}) est assez grand.</p>` : ''}
@@ -855,8 +864,9 @@ function lesson(skill, round = save.mastery[skill]?.attempts ?? 0) {
     const n = notation();
     const work = challengeFor(skill, n, round);
     if (!work) {
-        open(skillLabels[skill], `<p>${content.objective}</p><p>${content.property}</p><button type="button" id="lesson-full" class="primary">Résoudre FO04</button>`);
-        body.querySelector('#lesson-full').onclick = () => { dialog.close(); visit(findLevel('FO04')); };
+        const exercise = skill === 'order2' ? 'SO01' : 'FO04';
+        open(skillLabels[skill], `<p>${content.objective}</p><p>${content.property}</p><button type="button" id="lesson-full" class="primary">Résoudre ${exercise}</button>`);
+        body.querySelector('#lesson-full').onclick = () => { dialog.close(); visit(findLevel(exercise)); };
         return;
     }
     const guided = save.mode === 'guided';
@@ -1161,7 +1171,7 @@ app.addEventListener('click', event => {
         case 'pick': {
             const part = event.target.closest('[data-operator-grip]')?.getAttribute('data-operator-grip');
             const grip = event.target.closest('[data-grip]')?.getAttribute('data-grip');
-            const owner = !armed && grip && current().domain === 'laplace' ? scalarOwner(current().equation, grip) : undefined;
+            const owner = !armed && grip ? scalarOwner(current().equation, grip) : undefined;
             if (owner)
                 perform({ kind: 'scalar', paths: [owner] });
             else if (part && part !== value)
