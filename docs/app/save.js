@@ -5,8 +5,13 @@ import { defaultNotation } from './render.js';
 export const key = 'laplace-breaker-v1';
 export const fresh = () => ({ actions: [], cursor: 0, steps: [], errors: 0, hints: 0 });
 const defaults = () => ({
-    mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [],
+    mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [], stars: {},
 });
+export function awardStars(save, id, session, mode) {
+    const score = mode !== 'guided' && !session.hints && session.errors <= 1 ? 3
+        : session.hints <= 2 && session.errors <= 3 ? 2 : 1;
+    save.stars[id] = Math.max(save.stars[id] ?? 0, score);
+}
 export function remember(level, session, action) {
     if (session.cursor >= 350)
         throw Error('L’historique est plein. Annule quelques étapes ou recommence l’exercice.');
@@ -87,6 +92,10 @@ export function load() {
                 if (stored.completed.includes(level.id) && !data.completed.includes(level.id)) {
                     data.completed.push(level.id);
                 }
+        }
+        for (const id of data.completed) {
+            const score = stored.stars?.[id];
+            data.stars[id] = Number.isInteger(score) && score >= 1 && score <= 3 ? score : 1;
         }
         return { data, recovered };
     }

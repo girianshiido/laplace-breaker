@@ -21,7 +21,21 @@ export const levels = [
     { id: 'SO07', title: 'Suivi d’une rampe', description: 'Repère le facteur commun et retrouve un original polynomial.', a: 1, b: 1, forcing: { kind: 'ramp', scale: 1 }, initial: 0, second: { damping: 0, velocity: 1 } },
     { id: 'SO10', title: 'Deux données initiales', description: 'Compare les contributions des deux données initiales dans une oscillation amortie.', a: 1, b: 5, forcing: 0, initial: 2, second: { damping: 2, velocity: -3 } },
     { id: 'SO11', title: 'Au repos, second ordre', description: 'Vérifie la solution nulle en tenant compte des deux conditions initiales.', a: 1, b: 2, forcing: 0, initial: 0, second: { damping: 3, velocity: 0 } },
+    { id: 'BFO', title: 'Équilibre fractionnaire', description: 'Combine un coefficient dominant non unitaire, une donnée initiale négative et deux résidus rationnels.', a: 3, b: 2, forcing: 5, initial: -1 },
+    { id: 'BFA', title: 'Excitation et régime libre', description: 'Décompose une fraction associant un pôle réel et un quadratique, puis retrouve les trois contributions temporelles.', a: 1, b: 1, forcing: { kind: 'cos', scale: 1, frequency: 1 }, initial: -1 },
+    { id: 'BSO', title: 'Réponse critique à un échelon', description: 'Isole le régime permanent et les deux termes transitoires associés au même pôle.', a: 1, b: 4, forcing: 4, initial: 0, second: { damping: 4, velocity: -1 } },
+    { id: 'BOS', title: 'Retour oscillant à l’équilibre', description: 'Sépare le régime permanent et les oscillations amorties avec deux conditions initiales.', a: 2, b: 10, forcing: 10, initial: 0, second: { damping: 4, velocity: -1 } },
 ];
+export const worlds = [
+    { id: 'first-order', title: 'Premier ordre', exercises: ['FO01', 'FO02', 'FO03', 'FO04', 'FO11', 'FO12', 'BFO'] },
+    { id: 'first-order-advanced', title: 'Premier ordre avancé', exercises: ['FO05', 'FO06', 'FO07', 'FO08', 'BFA'] },
+    { id: 'second-order', title: 'Second ordre', exercises: ['SO01', 'SO02', 'SO05', 'SO06', 'SO07', 'SO11', 'BSO'] },
+    { id: 'oscillations', title: 'Les oscillations', exercises: ['SO03', 'SO04', 'SO10', 'BOS'] },
+].map(({ id, title, exercises }) => ({
+    id, title, exercises: exercises.map(code => levels.find(level => level.id === code)),
+}));
+export const campaignLevels = worlds.flatMap(world => world.exercises);
+export const isBoss = (level) => worlds.some(world => world.exercises.at(-1)?.id === level.id);
 export const problem = (level) => ({
     left: sum(product(C(level.a), level.second ? derivative2 : derivative), level.second?.damping ? product(C(level.second.damping), derivative) : C(0), level.b ? product(C(level.b), y) : C(0)),
     right: forcingExpr(level.forcing),
