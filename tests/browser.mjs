@@ -377,7 +377,7 @@ try {
   await page.goto(url + '#campaign');
   await page.getByRole('link', { name: 'Calculer des transformées' }).tap();
   await page.getByRole('heading', { name: 'Calculer des transformées' }).waitFor();
-  assert.equal(await page.locator('.training-formulas li').count(), 9);
+  assert.equal(await page.locator('.training-formulas li').count(), 11);
   const answer = page.locator('.training-grid [name=answer]');
   const check = () => page.locator('.training-grid form button[type=submit]').tap();
   await answer.fill('1/s');
@@ -411,6 +411,12 @@ try {
   await page.getByText('Calcul terminé.', { exact: false }).waitFor();
   await page.getByRole('button', { name: 'Annuler la dernière étape', exact: true }).tap();
   assert.equal(await page.locator('.transform-blocks button').count(), 1);
+  await page.locator('[data-action="transform-index"][data-value="12"]').tap();
+  await page.getByRole('button', { name: 'Calculer par étapes', exact: true }).tap();
+  await page.getByRole('button', { name: 'Appliquer la translation', exact: true }).tap();
+  await answer.fill('1/s^2');
+  await verifyBlock();
+  await page.getByText('Calcul terminé.', { exact: false }).waitFor();
   await page.goto(url + '#AP01');
   await page.getByRole('heading', { name: 'Circuit RC sous rampe', exact: true }).waitFor();
   assert.match(await page.locator('#problem p').first().innerText(), /condensateur/);

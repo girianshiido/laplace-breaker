@@ -666,9 +666,9 @@ test('Transformées directes et inverses · chaque exercice accepte une réponse
   const { verifyTransform, trainingCount } = await import('../docs/app/training.js');
   const notation = { variable: 's', causal: false };
   const direct = ['3/s', '2/s^2', '1/(s+3)', '(3s-2)/s^2', '1/(s+2)^2',
-    '3/(s^2+9)', '2s/(s^2+4)', '(s+1)/(s^2+2s+5)', '2/s^3', '3/(2*(s+1))-1/(2*(s+3))', '(s+3)/(s^2+2s+5)'];
+    '3/(s^2+9)', '2s/(s^2+4)', '(s+1)/(s^2+2s+5)', '2/s^3', '3/(2*(s+1))-1/(2*(s+3))', '(s+3)/(s^2+2s+5)', 'exp(-2s)/s', 'exp(-s)/s^2', '(exp(-s)-exp(-3s))/s'];
   const inverse = ['3U(t)', '2t', 'e^{-3t}', '3-2t', 'exp(-2t)t', '-sin(-3t)', '4cos(2t)/2',
-    'exp(-t)cos(2t)', 't^2', '3/2exp(-t)-1/2exp(-3t)', 'exp(-t)*(cos(2t)+sin(2t))'];
+    'exp(-t)cos(2t)', 't^2', '3/2exp(-t)-1/2exp(-3t)', 'exp(-t)*(cos(2t)+sin(2t))', 'U(t-2)', '(t-1)U(t-1)', 'U(t-1)-U(t-3)'];
   assert.equal(direct.length, trainingCount);
   direct.forEach((answer, i) => verifyTransform('direct', i, answer.replaceAll('s', 'p'), { ...notation, variable: 'p' }));
   inverse.forEach((answer, i) => verifyTransform('inverse', i, answer, notation));
@@ -718,4 +718,21 @@ test('Atelier inverse · sortir un numérateur constant et retrouver deux expone
   work = checkTransformBlock(work, 'e^(-t)', n);
   work = checkTransformBlock(work, 'exp(-3t)/2', n);
   assert.equal(transformWorkshopDone(work), true);
+});
+
+test('Translation dans l’atelier · valide le retard et le décalage de la fonction', async () => {
+  const { trainingQuestion, verifyTransform } = await import('../docs/app/training.js');
+  const { startTransformWorkshop, rewriteTransformWorkshop, checkTransformBlock, transformWorkshopDone } =
+    await import('../docs/app/training-workshop.js');
+  const n = { variable: 'p', causal: false };
+  assert.throws(() => verifyTransform('inverse', 12, 'tU(t-1)', n), /Décale/);
+  assert.throws(() => verifyTransform('direct', 12, 'e^(-s)/p^2', n), /variable p/);
+  let work = startTransformWorkshop(trainingQuestion('direct', 12));
+  work = rewriteTransformWorkshop(work, 'translate');
+  work = checkTransformBlock(work, '1/p²', n);
+  assert.ok(transformWorkshopDone(work));
+  work = startTransformWorkshop(trainingQuestion('inverse', 12));
+  work = rewriteTransformWorkshop(work, 'translate');
+  work = checkTransformBlock(work, 't', n);
+  assert.match(serialize(work.steps.at(-1).expression), /delayT/);
 });

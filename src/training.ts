@@ -1,9 +1,8 @@
-import { q, rEq } from './exact.js';
-import { type Expr, C, S, T, E, L, I, frac, pow, product, sum, trig, poleFactor } from './expression.js';
+import { q } from './exact.js';
+import { type Expr, C, S, T, E, L, I, frac, pow, product, sum, trig, delay, poleFactor } from './expression.js';
 import { type Notation, escape, equationHTML, math, ILabel } from './render.js';
-import { parseOperand } from './operand.js';
-import { alone } from './fractions.js';
-import { type TransformWorkshop, transformWorkshopDone, transformWorkshopMarkup, laplaceOf } from './training-workshop.js';
+import { spectrumEqual } from './spectrum.js';
+import { type TransformWorkshop, transformWorkshopDone, transformWorkshopMarkup, laplaceOf, parseTransformAnswer } from './training-workshop.js';
 
 export type Direction = 'direct' | 'inverse';
 export const directions = ['direct', 'inverse'] as const;
@@ -31,6 +30,13 @@ const pairs: Pair[] = [
   { title: 'Une oscillation amortie composée', time: sum(dampedCosine, dampedSine),
     spectral: sum(frac(dampedArgument, dampedDenominator), frac(C(2), dampedDenominator)),
     advice: 'Le dénominateur commun indique le même amortissement. Les numérateurs distinguent le sinus et le cosinus.' },
+  { title: 'Un échelon retardé', time: delay('delayT', q(2), C(1)), spectral: delay('delayS', q(2), frac(C(1), S)),
+    advice: 'Le retard de 2 multiplie la transformée de l’échelon par une exponentielle.' },
+  { title: 'Une rampe retardée', time: delay('delayT', q(1), T), spectral: delay('delayS', q(1), frac(C(1), pow(S, 2))),
+    advice: 'Décale à la fois le temps dans la rampe et l’échelon qui la déclenche.' },
+  { title: 'Une impulsion rectangulaire', time: sum(delay('delayT', q(1), C(1)), product(C(-1), delay('delayT', q(3), C(1)))),
+    spectral: sum(delay('delayS', q(1), frac(C(1), S)), product(C(-1), delay('delayS', q(3), frac(C(1), S)))),
+    advice: 'Soustrais le second échelon pour ramener le signal à zéro après la fin de l’impulsion.' },
 ];
 
 const rows: [Expr, Expr][] = [
@@ -43,6 +49,8 @@ const rows: [Expr, Expr][] = [
   [dampedCosine, frac(dampedArgument, dampedDenominator)],
   [dampedSine, frac(C(2), dampedDenominator)],
   [pow(T, 2), frac(C(2), pow(S, 3))],
+  [delay('delayT', q(1), C(1)), delay('delayS', q(1), frac(C(1), S))],
+  [delay('delayT', q(2), T), delay('delayS', q(2), frac(C(1), pow(S, 2)))],
 ];
 
 export const trainingCount = pairs.length;
@@ -50,9 +58,9 @@ export const trainingQuestion = (direction: Direction, index: number) => directi
 
 export function verifyTransform(direction: Direction, index: number, input: string, notation: Notation) {
   const pair = pairs[index];
-  const matches = direction === 'direct'
-    ? rEq(alone(parseOperand(input, notation.variable)), alone(pair.spectral))
-    : rEq(laplaceOf(parseOperand(input, 't')), alone(pair.spectral));
+  const direct = direction === 'direct';
+  const answer = parseTransformAnswer(input, direct, notation);
+  const matches = spectrumEqual(direct ? answer : laplaceOf(answer), pair.spectral);
   if (!matches) throw Error(pair.advice);
 }
 
@@ -80,8 +88,8 @@ export function transformTraining(direction: Direction, index: number, completed
       ? '<p role="status" tabindex="-1">Expression vérifiée. ' + pair.advice + '</p><div class="lesson-controls">' + nextButton + openWorkshop + '</div>'
       : '<form data-action="check-transform"><label class="field">' + (direct ? 'Ta transformée' : 'Ton original') +
         '<input type="text" name="answer" class="math-field" maxlength="100" required spellcheck="false" autocomplete="off" placeholder="' + placeholder + '"></label>' +
-        (direct ? '<p class="small muted">Entoure un dénominateur composé de parenthèses.</p>' :
-          '<p class="small muted">Utilise exp(at) ou e^(at), sin(bt), cos(bt) et des fractions exactes.</p>') +
+        (direct ? '<p class="small muted">Entoure un dénominateur composé de parenthèses. Pour un retard, écris exp(−τ' + notation.variable + ').</p>' :
+          '<p class="small muted">Utilise exp(at) ou e^(at), sin(bt), cos(bt) et des fractions exactes. Écris par exemple (t−1)U(t−1) pour une rampe retardée.</p>') +
         '<p class="dialog-error" role="status"></p><div class="lesson-controls"><button class="primary" type="submit">Vérifier</button>' + openWorkshop + '</div></form>');
   const exercise = workshop
     ? transformWorkshopMarkup(workshop, notation) + (transformWorkshopDone(workshop) ? nextButton : '')
