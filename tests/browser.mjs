@@ -232,7 +232,6 @@ try {
   await local('simplify', 'left', '.side-controls');
   await global('divide', 's^2+4');
   await local('simplify', 'left', '.side-controls');
-  await local('simplify', 'right', '.side-controls');
   await local('center-numerator', 'right');
   await press('inverse');
   await local('linearity', 'right');
