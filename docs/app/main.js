@@ -182,9 +182,11 @@ function side(eq, sideName, domain) {
         const [minus] = splitSign(term);
         const fractionTerm = expr.kind === 'sum' && term.kind === 'fraction';
         const separatedMinus = i > 0 && minus;
-        const sign = separatedMinus ? '−' : i && !minus ? '+' : '';
         const path = expr.kind === 'sum' ? `${sideName}.${i}` : sideName;
-        return `<span class="addend">${sign ? `<span class="operator-sign"${separatedMinus ? ` data-term-sign="${path}"` : ''} aria-hidden="true">${sign}</span>` : ''}${token(term, path, separatedMinus, domain === 'inverse' && !contains(term, 'I'), fractionTerm)}</span>`;
+        const sign = separatedMinus
+            ? `<button type="button" class="operator-sign" data-term-sign="${path}" aria-label="Sélectionner le terme négatif" aria-pressed="${selected.includes(path)}">−</button>`
+            : i ? '<span class="operator-sign" aria-hidden="true">+</span>' : '';
+        return `<span class="addend">${sign}${token(term, path, separatedMinus, domain === 'inverse' && !contains(term, 'I'), fractionTerm)}</span>`;
     }).join('');
 }
 function choices(state) {
