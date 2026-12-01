@@ -274,13 +274,15 @@ dialog::backdrop{background:#070b16bd}
 .workshop-history li{margin-block:.55rem}
 
 .play-equation{gap:.22rem}
-.play-equation .side{align-items:baseline;gap:.24rem}
-.play-equation .addend{display:inline-flex;align-items:baseline;gap:.24rem;flex:none}
+.play-equation .side{gap:.24rem}
+.play-equation .addend{display:inline-flex;align-items:center;gap:.24rem;flex:none}
+.game[data-domain=laplace] .play-equation :is(.side,.addend){align-items:baseline}
 .play-equation .operator-sign{min-inline-size:.8em;line-height:1}
 .play-equation [data-term-sign]{touch-action:none;cursor:grab}
 .play-equation [data-term-sign]:has(+ .math-token.selected){color:var(--mint)}
 .play-equation .equal{padding:0 .12rem}
-.play-equation .math-token{display:inline-flex;align-items:baseline;justify-content:center;min-width:0;padding-inline:.16rem}
+.play-equation .math-token{min-width:0;padding-inline:.16rem}
+.game[data-domain=laplace] .play-equation .math-token{display:inline-flex;align-items:baseline;justify-content:center}
 .equation-stacked{flex-direction:column;align-items:stretch;width:100%;min-width:0;gap:.12rem}
 .equation-stacked .side{flex-wrap:wrap;min-height:0}
 .equation-stacked .equal{align-self:center}
