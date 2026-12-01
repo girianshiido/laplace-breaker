@@ -16,7 +16,7 @@ try {
   const press = async (name, value) => action(name, value).first().tap();
   const pick = (path, within = '.arena-scroll') => {
     const target = page.locator(`${within} [data-action="pick"][data-value="${path}"]`);
-    return within === '.arena-scroll' ? target.tap({ position: { x: 6, y: 2 } }) : target.tap();
+    return within === '.arena-scroll' ? target.press('Enter') : target.tap();
   };
   const local = async (rule, path, within) => {
     await pick(path, within);
