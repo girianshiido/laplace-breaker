@@ -196,7 +196,8 @@ try {
   await gesture(page.locator('.arena [data-grip="left.0.0.0"]'), p => ({ x: 4, y: p.y }));
   assert.match(await page.locator('.feedback').textContent(), /on sort le coefficient/);
   await page.goto(url + '#FO01');
-  await page.locator('#settings').tap();
+  await page.getByRole('heading', { name: 'Retour au calme', exact: true }).waitFor();
+  await page.locator('#settings').press('Enter');
   await page.locator('#playmode').selectOption('expert');
   await page.getByRole('button', { name: 'Fermer' }).tap();
   assert.equal(await action('hint').count(), 0);
