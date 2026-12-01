@@ -223,7 +223,8 @@ function choices(state: State): Local[] {
     if (ready) {
       list.push('simplify');
       if (x.kind === 'sum') list.push('factor', 'reorder');
-      if (x.kind === 'product' && x.terms.some(e => e.kind === 'sum') || x.kind === 'fraction' && x.top.kind === 'sum') list.push('expand');
+      if (x.kind === 'product' && x.terms.some(e => e.kind === 'sum') || x.kind === 'fraction' && x.top.kind === 'sum'
+        || x.kind === 'delayS' && x.child.kind === 'sum') list.push('expand');
       const algebraic = state.domain === 'laplace' || !contains(x, 't', 'exp', 'sin', 'cos') && path.split('.').slice(0, -1)
         .some((_, i, parts) => at(state.equation, parts.slice(0, i + 1).join('.') as Path).kind === 'I');
       if (algebraic && x.kind === 'sum' && contains(x, 'fraction') && !containsDelay(x)) list.push('common');

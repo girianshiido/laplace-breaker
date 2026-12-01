@@ -612,18 +612,33 @@ test('Tirer un signe scinde exactement à cet endroit, en direct et en inverse',
   assert.equal(serialize(result), serialize(sum(I(frac(C(1), S)), I(frac(C(2), S)))));
 });
 
-for (const id of ['FO09', 'FO10', 'SO09', 'BDL', 'BAP']) {
-  test(id + ' · la chaîne complète traite le retard et valide les raccordements', async () => {
+const delayedRoutes = ['FO09', 'FO10', 'SO09', 'BDL', 'BAP'].map(id => ({ id, distribute: false }));
+delayedRoutes.push({ id: 'BAP', distribute: true });
+for (const { id, distribute } of delayedRoutes) {
+  const title = distribute ? 'BAP · distribue le facteur de retard avant d’inverser et valide les raccordements'
+    : id + ' · la chaîne complète traite le retard et valide les raccordements';
+  test(title, async () => {
     const { trigInverse } = await import('../docs/app/fractions.js');
+    const { delay } = await import('../docs/app/expression.js');
     const level = findLevel(id);
     const { run, state, find } = transformToCoefficient(level);
     run({ kind: 'inverse' });
+    if (distribute) {
+      run(operations('linearity', 'right'));
+      const [path] = find(e => e.kind === 'I' && e.child.kind === 'delayS');
+      run(operations('split', path + '.0.0', ['1', '-1', '-2']));
+      const delayed = at(state().equation, path + '.0');
+      const expected = sum(...delayed.child.terms.map(term => delay('delayS', q(2), term)));
+      run(operations('expand-clean', path + '.0'));
+      assert.equal(serialize(at(state().equation, path + '.0')), serialize(expected));
+      run(operations('linearity', path));
+    }
     let count = 0;
     for (let steps = 0; steps < 40; steps++) {
       const match = find(e => e.kind === 'I');
       if (!match) {
         run({ kind: 'validate' });
-        assert.equal(count, id === 'BDL' ? 2 : 1);
+        assert.equal(count, id === 'BDL' || distribute ? 2 : 1);
         assert.equal(state().domain, 'complete');
         assert.match(equationTeX(state().equation, { variable: 'p', causal: false }, 'complete'), /U\\left\(t-/);
         return;
@@ -633,6 +648,7 @@ for (const id of ['FO09', 'FO10', 'SO09', 'BDL', 'BAP']) {
       if (child.kind === 'delayS') {
         count++;
         run(operations('translate', path));
+        if (distribute) continue;
         const values = id === 'SO09' ? ['1/2', '-1/2', '-1'] : id === 'BAP' ? ['1', '-1', '-2'] : ['3/2', '-3/2'];
         run(operations('split', path + '.0.0', values));
         continue;
