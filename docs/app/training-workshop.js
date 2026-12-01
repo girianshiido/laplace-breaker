@@ -1,12 +1,12 @@
-import { q, rEq, times } from './exact.js';
-import { C, children, frac, poleFactor, pow, product, replace, sum } from './expression.js';
+import { q, times, readQ } from './exact.js';
+import { C, children, delay, frac, poleFactor, pow, product, replace, sum } from './expression.js';
 import { extract, linearity } from './engine.js';
-import { alone } from './fractions.js';
+import { spectrumEqual, spectralConstant } from './spectrum.js';
 import { parseOperand } from './operand.js';
 import { escape, math } from './render.js';
 import { timeTerms } from './time.js';
-const ruleLabels = { linearity: 'Scinder la somme', scalar: 'Sortir le coefficient' };
-const rules = ['linearity', 'scalar'];
+const ruleLabels = { linearity: 'Scinder la somme', scalar: 'Sortir le coefficient', translate: 'Appliquer la translation' };
+const rules = ['linearity', 'scalar', 'translate'];
 export const startTransformWorkshop = (expression) => ({ steps: [{ expression }] });
 const snapshot = (workshop) => workshop.steps.at(-1);
 const equation = (workshop) => ({ left: snapshot(workshop).expression, right: C(0) });
@@ -32,30 +32,80 @@ export function undoTransformWorkshop(workshop) {
 function record(workshop, path, result, explanation) {
     return { steps: [...workshop.steps, { expression: replace(equation(workshop), path, result).left, explanation }] };
 }
+function rewrite(node, rule) {
+    if (rule === 'linearity')
+        return linearity(node);
+    if (rule === 'scalar')
+        return extract(node);
+    if (node.kind === 'L' && node.child.kind === 'delayT')
+        return delay('delayS', node.child.shift, { kind: 'L', child: node.child.child });
+    if (node.kind === 'I' && node.child.kind === 'delayS')
+        return delay('delayT', node.child.shift, { kind: 'I', child: node.child.child });
+    throw Error('Sélectionne un bloc contenant un retard.');
+}
 export function rewriteTransformWorkshop(workshop, rule) {
     const block = active(workshop);
     if (!block)
         throw Error('Toutes les transformées ont été calculées.');
-    const result = rule === 'linearity' ? linearity(block.node) : extract(block.node);
+    const result = rewrite(block.node, rule);
     return record(workshop, block.path, result, rule === 'linearity'
         ? 'Par linéarité, on traite les termes séparément.'
-        : 'Le coefficient constant multiplie la transformée du bloc.');
+        : rule === 'scalar' ? 'Le coefficient constant multiplie la transformée du bloc.'
+            : 'La translation relie l’échelon retardé au facteur exponentiel.');
 }
 export function laplaceOf(e) {
-    return alone(sum(...timeTerms(e).map(term => {
-        if (term.shift?.n)
-            throw Error('Les retards sont traités dans le parcours des signaux retardés.');
+    return sum(...timeTerms(e).map(term => {
+        const shifted = (body) => term.shift?.n ? delay('delayS', term.shift, body) : body;
         const variable = poleFactor(term.rate);
         if (term.wave && term.frequency) {
             if (term.degree)
                 throw Error('Ce calcul avec un polynôme et une oscillation dépasse le formulaire de cet atelier.');
-            return frac(product(C(term.coefficient), term.wave === 'sin' ? C(term.frequency) : variable), sum(pow(variable, 2), C(times(term.frequency, term.frequency))));
+            return shifted(frac(product(C(term.coefficient), term.wave === 'sin' ? C(term.frequency) : variable), sum(pow(variable, 2), C(times(term.frequency, term.frequency)))));
         }
         let factorial = 1n;
         for (let k = 2; k <= term.degree; k++)
             factorial *= BigInt(k);
-        return frac(C(times(term.coefficient, q(factorial))), pow(variable, term.degree + 1));
-    })));
+        return shifted(frac(C(times(term.coefficient, q(factorial))), pow(variable, term.degree + 1)));
+    }));
+}
+export function parseTransformAnswer(input, direct, notation) {
+    if (direct)
+        return parseOperand(input, notation.variable, false, q(0), true);
+    if (input.length > 100)
+        throw Error('Saisis une expression courte.');
+    const source = input.replace(/[\s]/g, '').replaceAll('−', '-').replaceAll('×', '*')
+        .replaceAll('{', '(').replaceAll('}', ')');
+    let depth = 0;
+    let start = 0;
+    const terms = [];
+    for (let i = 0; i < source.length; i++) {
+        const symbol = source[i];
+        if ((symbol === '+' || symbol === '-') && !depth && i > start && !'+-*/^'.includes(source[i - 1])) {
+            terms.push(source.slice(start, i));
+            start = i;
+        }
+        if (symbol === '(')
+            depth++;
+        if (symbol === ')')
+            depth--;
+    }
+    terms.push(source.slice(start));
+    return sum(...terms.map(term => {
+        const step = /U\(t-(\d+(?:\/\d+)?)\)/.exec(term);
+        if (!step || step.index === undefined)
+            return parseOperand(term, 't');
+        const before = term.slice(0, step.index);
+        const after = term.slice(step.index + step[0].length);
+        if ([...before].reduce((level, char) => level + (char === '(' ? 1 : char === ')' ? -1 : 0), 0)) {
+            throw Error('Place U(t−τ) hors des parenthèses du terme retardé.');
+        }
+        const left = before.replace(/\*$/, '');
+        const right = after.startsWith('/') ? '1' + after : after.replace(/^\*/, '');
+        const body = !left || left === '+' || left === '-' ? left + (right || '1')
+            : right ? left + '*' + right : left;
+        const shift = readQ(step[1]);
+        return delay('delayT', shift, parseOperand(body, 't', false, shift));
+    }));
 }
 export function checkTransformBlock(workshop, input, notation) {
     const block = active(workshop);
@@ -63,10 +113,10 @@ export function checkTransformBlock(workshop, input, notation) {
         throw Error('Sélectionne une transformée à calculer.');
     const { node, path } = block;
     const direct = node.kind === 'L';
-    const answer = parseOperand(input, direct ? notation.variable : 't');
-    const expected = direct ? laplaceOf(node.child) : alone(node.child);
-    const actual = direct ? alone(answer) : laplaceOf(answer);
-    if (!rEq(expected, actual))
+    const answer = parseTransformAnswer(input, direct, notation);
+    const expected = direct ? laplaceOf(node.child) : node.child;
+    const actual = direct ? answer : laplaceOf(answer);
+    if (!spectralConstant(actual) || !spectrumEqual(expected, actual))
         throw Error('Vérifie la ligne du formulaire adaptée au bloc sélectionné.');
     return record(workshop, path, answer, direct ? 'La transformée du bloc est vérifiée.' : 'L’original du bloc est vérifié.');
 }
@@ -78,10 +128,7 @@ export function transformWorkshopMarkup(workshop, notation) {
         if (!selected)
             return false;
         try {
-            if (rule === 'linearity')
-                linearity(selected.node);
-            else
-                extract(selected.node);
+            rewrite(selected.node, rule);
             return true;
         }
         catch {

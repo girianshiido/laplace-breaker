@@ -1245,7 +1245,7 @@ app.addEventListener('click', event => {
             }
             break;
         case 'workshop-rule':
-            if (transformWork && (value === 'linearity' || value === 'scalar')) {
+            if (transformWork && (value === 'linearity' || value === 'scalar' || value === 'translate')) {
                 transformWork = rewriteTransformWorkshop(transformWork, value);
                 render();
             }
