@@ -557,7 +557,7 @@ function gesture(paths, _board, sign, spectralDelay) {
         const scope = parentOf(parentOf(sign));
         const node = at(eq, sign);
         return { path: scope, plan: { action: { kind: 'split-at', paths: [sign] }, kind: 'split', block: scope,
-                caption: 'Tire le signe vers le haut ou vers le bas pour scinder la transformée.', open: splitSign(node)[0] ? '−' : '+' } };
+                caption: 'Glisse le signe un peu vers le haut ou vers le bas, puis relâche.', open: splitSign(node)[0] ? '−' : '+' } };
     }
     for (const picked of paths) {
         const signedTerm = state.domain === 'laplace' ? signedAddend(eq, picked) : undefined;

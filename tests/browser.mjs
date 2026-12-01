@@ -30,11 +30,11 @@ try {
   };
 
   const touch = engine === chromium ? await context.newCDPSession(page) : undefined;
-  async function gesture(locator, target, hold = false, inspect) {
+  async function gesture(locator, target, hold = false, inspect, offset = { x: 0, y: 0 }) {
     await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
     assert.ok(box);
-    const start = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    const start = { x: Math.round(box.x + box.width / 2 + offset.x), y: Math.round(box.y + box.height / 2 + offset.y) };
     const finish = target(start);
     if (touch) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1 }] });
@@ -243,7 +243,7 @@ try {
   });
   assert.equal(await plus.isVisible(), true);
   assert.equal(await page.locator('.arena .equal').innerText(), '=');
-  await gesture(plus, p => ({ x: p.x, y: p.y - 60 }));
+  await gesture(plus, p => ({ x: p.x, y: p.y - 26 }));
   assert.match(await page.locator('.feedback').textContent(), /scinde la transformée/);
   await gesture(page.locator('.arena [data-grip="left.0.0.0"]'), p => ({ x: 4, y: p.y }));
   assert.match(await page.locator('.feedback').textContent(), /on sort le coefficient/);
@@ -357,6 +357,51 @@ try {
   });
   assert.match(await page.locator('.arena .side').last().textContent(), /U\(t−1\)/);
   assert.match(await page.locator('.feedback').textContent(), /retard dans le temps/);
+  await page.goto(url + '#BDL');
+  await page.evaluate(async () => {
+    const { findLevel } = await import(new URL('app/content.js', location.href).href);
+    const { at, children } = await import(new URL('app/expression.js', location.href).href);
+    const { fresh, load, persist, remember, stateOf } = await import(new URL('app/save.js', location.href).href);
+    const level = findLevel('BDL');
+    const session = fresh();
+    const run = action => remember(level, session, action);
+    const local = (kind, path) => run({ kind, paths: [path] });
+    function find(node, path, kind) {
+      return node.kind === kind ? path : children(node).map((child, i) => find(child, path + '.' + i, kind)).find(Boolean);
+    }
+    function next(kind) {
+      const { equation } = stateOf(level, session);
+      return find(equation.left, 'left', kind) ?? find(equation.right, 'right', kind);
+    }
+    run({ kind: 'direct' });
+    for (let path; (path = next('L'));) {
+      const { child } = at(stateOf(level, session).equation, path);
+      local(child.kind === 'sum' ? 'linearity' : child.kind === 'product' ? 'scalar' : 'evaluate', path);
+    }
+    local('substitute', next('initial'));
+    run({ kind: 'divide', input: 's+2', variable: 's' });
+    local('simplify', 'left');
+    local('simplify', 'right');
+    run({ kind: 'inverse' });
+    const { data } = load();
+    data.sessions.BDL = session;
+    persist(data);
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const inverseMinus = page.locator('.arena [data-sum-grip="right.0.1"]');
+  assert.equal(await inverseMinus.textContent(), '−');
+  await inverseMinus.scrollIntoViewIfNeeded();
+  const minusBox = await inverseMinus.boundingBox();
+  assert.ok(minusBox);
+  await gesture(inverseMinus, p => ({ x: p.x, y: p.y - 26 }), true, async () => {
+    assert.equal(await page.locator('.laplace-ghost').textContent(), '−');
+    assert.equal(await inverseMinus.isVisible(), false);
+  }, { x: Math.ceil(minusBox.width / 2) + 6, y: Math.ceil(minusBox.height / 2) + 4 });
+  assert.match(await page.locator('.feedback').textContent(), /scinde la transformée/);
+  const inversePieces = page.locator('.arena .side').last();
+  assert.equal(await inversePieces.locator('[data-operator-grip]').count(), 2);
+  assert.equal(await inversePieces.locator('[data-term-sign="right.1"]').textContent(), '−');
+
   // This generated exercise starts with y(0)=4, so substituting creates a signed number.
   await page.goto(url + '#G1-C-3y');
   await page.locator('.game[data-domain="time"]').waitFor();

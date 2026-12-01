@@ -10,6 +10,17 @@ export type DragPlan<T> = {
 
 export interface Grip<T> { path: Path; plan?: DragPlan<T> }
 const holdDelay = 340;
+const splitTravel = 22;
+
+function splitSignAt(target: Element, sensor: HTMLElement, x: number, y: number) {
+  return target.closest('[data-sum-grip]') ?? Array.from(sensor.querySelectorAll('[data-sum-grip]')).find(sign => {
+    const rect = sign.getBoundingClientRect();
+    const midX = (rect.left + rect.right) / 2;
+    const midY = (rect.top + rect.bottom) / 2;
+    return Math.abs(x - midX) <= Math.max(22, rect.width / 2 + 8) &&
+      Math.abs(y - midY) <= Math.max(22, rect.height / 2 + 8);
+  });
+}
 let suppressClick = false;
 
 export function bindDrag<T>(
@@ -30,17 +41,16 @@ export function bindDrag<T>(
   function location(event: PointerEvent, active: Hand) {
     const plan = active.grip.plan;
     if (!plan) return false;
-    const rect = active.board.getBoundingClientRect();
     if (plan.kind === 'split') {
-      const bound = active.bound;
-      return !!bound && Math.abs(event.clientY - active.y) >= 22 &&
-        (event.clientY < bound.top - 4 || event.clientY > bound.bottom + 4);
+      const vertical = Math.abs(event.clientY - active.y);
+      return vertical >= splitTravel && vertical >= Math.abs(event.clientX - active.x);
     }
     if (plan.kind === 'extract') {
       const bound = active.bound;
       return !!bound && (event.clientX < bound.left - 4 || event.clientX > bound.right + 4 ||
         event.clientY < bound.top - 6 || event.clientY > bound.bottom + 6);
     }
+    const rect = active.board.getBoundingClientRect();
     const middle = active.middle;
     if (active.board.classList.contains('equation-stacked')) {
       if (middle === undefined || event.clientX < rect.left - 12 || event.clientX > rect.right + 12) return false;
@@ -73,8 +83,10 @@ export function bindDrag<T>(
     hand.board.classList.add('dragging');
     if (!hand.grip.plan) return;
     const { plan } = hand.grip;
-    hand.bound = Array.from(hand.board.querySelectorAll('[data-grip]'))
-      .find(node => pathOf(node) === plan.block)?.getBoundingClientRect();
+    if (plan.kind === 'extract') {
+      hand.bound = Array.from(hand.board.querySelectorAll('[data-grip]'))
+        .find(node => pathOf(node) === plan.block)?.getBoundingClientRect();
+    }
     hand.equal = hand.board.querySelector<HTMLElement>('.equal') ?? undefined;
     if (hand.equal) {
       const rect = hand.equal.getBoundingClientRect();
@@ -123,7 +135,7 @@ export function bindDrag<T>(
     }
     const rootPath = sensor.dataset.value as Path;
     if (!paths.includes(rootPath)) paths.push(rootPath);
-    const sign = target.closest('[data-sum-grip]');
+    const sign = splitSignAt(target, sensor, event.clientX, event.clientY);
     const cut = sign?.getAttribute('data-sum-grip') as Path | undefined;
     const spectralDelay = target.closest('[data-delay-grip]')?.getAttribute('data-delay-grip') as Path | undefined;
     hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board, cut, spectralDelay), board, sign: sign ?? undefined,
