@@ -666,9 +666,9 @@ test('Transformées directes et inverses · chaque exercice accepte une réponse
   const { verifyTransform, trainingCount } = await import('../docs/app/training.js');
   const notation = { variable: 's', causal: false };
   const direct = ['3/s', '2/s^2', '1/(s+3)', '(3s-2)/s^2', '1/(s+2)^2',
-    '3/(s^2+9)', '2s/(s^2+4)', '(s+1)/(s^2+2s+5)'];
+    '3/(s^2+9)', '2s/(s^2+4)', '(s+1)/(s^2+2s+5)', '2/s^3', '3/(2*(s+1))-1/(2*(s+3))', '(s+3)/(s^2+2s+5)'];
   const inverse = ['3U(t)', '2t', 'e^{-3t}', '3-2t', 'exp(-2t)t', '-sin(-3t)', '4cos(2t)/2',
-    'exp(-t)cos(2t)'];
+    'exp(-t)cos(2t)', 't^2', '3/2exp(-t)-1/2exp(-3t)', 'exp(-t)*(cos(2t)+sin(2t))'];
   assert.equal(direct.length, trainingCount);
   direct.forEach((answer, i) => verifyTransform('direct', i, answer.replaceAll('s', 'p'), { ...notation, variable: 'p' }));
   inverse.forEach((answer, i) => verifyTransform('inverse', i, answer, notation));
@@ -685,4 +685,37 @@ test('Académie · signe de la vitesse initiale et paramètres de translation', 
   const translation = challengeFor('translation', n, 0);
   assert.match(translation.check(['2', '-3', '1']), /Exact/);
   assert.throws(() => translation.check(['-2', '-3', '1']), /retard/);
+});
+
+test('Atelier direct · séparation, extraction, vérification et annulation', async () => {
+  const { trainingQuestion } = await import('../docs/app/training.js');
+  const { startTransformWorkshop, rewriteTransformWorkshop, checkTransformBlock, selectTransformBlock,
+    undoTransformWorkshop, transformWorkshopDone } = await import('../docs/app/training-workshop.js');
+  const n = { variable: 'p', causal: false };
+  let work = startTransformWorkshop(trainingQuestion('direct', 3));
+  work = rewriteTransformWorkshop(work, 'linearity');
+  const scinded = work;
+  work = selectTransformBlock(work, 'left.1.1');
+  work = rewriteTransformWorkshop(work, 'scalar');
+  assert.equal(serialize(undoTransformWorkshop(work)), serialize(scinded));
+  work = selectTransformBlock(work, 'left.1.2');
+  assert.throws(() => checkTransformBlock(work, '1/p', n), /formulaire/);
+  work = checkTransformBlock(work, '1/p^2', n);
+  assert.equal(transformWorkshopDone(work), false);
+  work = checkTransformBlock(work, '3/p', n);
+  assert.equal(transformWorkshopDone(work), true);
+  assert.equal(work.steps.length, 5);
+});
+
+test('Atelier inverse · sortir un numérateur constant et retrouver deux exponentielles', async () => {
+  const { trainingQuestion } = await import('../docs/app/training.js');
+  const { startTransformWorkshop, rewriteTransformWorkshop, checkTransformBlock, transformWorkshopDone } =
+    await import('../docs/app/training-workshop.js');
+  const n = { variable: 's', causal: true };
+  let work = startTransformWorkshop(trainingQuestion('inverse', 9));
+  work = rewriteTransformWorkshop(work, 'linearity');
+  work = rewriteTransformWorkshop(work, 'scalar');
+  work = checkTransformBlock(work, 'e^(-t)', n);
+  work = checkTransformBlock(work, 'exp(-3t)/2', n);
+  assert.equal(transformWorkshopDone(work), true);
 });

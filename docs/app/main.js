@@ -1,4 +1,5 @@
-import { transformTraining, trainingCount, verifyTransform } from './training.js';
+import { checkTransformBlock, selectTransformBlock, startTransformWorkshop, transformWorkshopDone, rewriteTransformWorkshop, undoTransformWorkshop, } from './training-workshop.js';
+import { transformTraining, trainingCount, trainingQuestion, verifyTransform } from './training.js';
 import { containsDelay, spectralConstant, hasSpectralOffset } from './spectrum.js';
 import { startDecomposition } from './decomposition.js';
 import { mountWorkshop } from './workshop.js';
@@ -28,6 +29,7 @@ let level = findLevel(save.current);
 let section = 'campaign';
 let transformDirection = 'direct';
 let transformIndex = 0;
+let transformWork;
 let labSettings = { ...labDefaults, mode: save.mode, hints: save.mode !== 'expert' };
 let selected = [];
 let inspected;
@@ -359,7 +361,7 @@ function render() {
     else {
         const content = section === 'academy' ? academy(save.mastery) : section === 'lab' ? laboratory(labSettings)
             : section === 'mastery' ? progress(save.mastery) : section === 'transforms'
-                ? transformTraining(transformDirection, transformIndex, save.transforms[transformDirection], notation()) : hero();
+                ? transformTraining(transformDirection, transformIndex, save.transforms[transformDirection], notation(), transformWork) : hero();
         app.innerHTML = nav(section) + content;
     }
     const next = app.querySelector('.arena-scroll');
@@ -1222,10 +1224,37 @@ app.addEventListener('click', event => {
         case 'home':
             visit(undefined);
             break;
+        case 'workshop-start':
+            transformWork = startTransformWorkshop(trainingQuestion(transformDirection, transformIndex));
+            render();
+            break;
+        case 'workshop-close':
+            transformWork = undefined;
+            render();
+            break;
+        case 'workshop-select':
+            if (transformWork && value) {
+                transformWork = selectTransformBlock(transformWork, value);
+                render();
+            }
+            break;
+        case 'workshop-undo':
+            if (transformWork) {
+                transformWork = undoTransformWorkshop(transformWork);
+                render();
+            }
+            break;
+        case 'workshop-rule':
+            if (transformWork && (value === 'linearity' || value === 'scalar')) {
+                transformWork = rewriteTransformWorkshop(transformWork, value);
+                render();
+            }
+            break;
         case 'transform-direction':
             if (value !== 'direct' && value !== 'inverse')
                 break;
             transformDirection = value;
+            transformWork = undefined;
             transformIndex = Array.from({ length: trainingCount }, (_, index) => index)
                 .find(index => !save.transforms[value].includes(index)) ?? 0;
             render();
@@ -1234,6 +1263,7 @@ app.addEventListener('click', event => {
             const index = Number(value);
             if (Number.isInteger(index) && index >= 0 && index < trainingCount) {
                 transformIndex = index;
+                transformWork = undefined;
                 render();
                 app.querySelector('[name=answer]')?.focus({ preventScroll: true });
             }
@@ -1314,11 +1344,22 @@ app.addEventListener('click', event => {
 });
 app.addEventListener('submit', event => {
     const form = event.target;
-    if (form.dataset.action === 'check-transform') {
+    if (form.dataset.action === 'check-transform' || form.dataset.action === 'check-transform-block') {
         event.preventDefault();
         const input = String(new FormData(form).get('answer') ?? '');
         try {
-            verifyTransform(transformDirection, transformIndex, input, notation());
+            if (form.dataset.action === 'check-transform-block') {
+                if (!transformWork)
+                    return;
+                transformWork = checkTransformBlock(transformWork, input, notation());
+                if (!transformWorkshopDone(transformWork)) {
+                    render();
+                    app.querySelector('.training-grid [name=answer]')?.focus({ preventScroll: true });
+                    return;
+                }
+            }
+            else
+                verifyTransform(transformDirection, transformIndex, input, notation());
             const completed = save.transforms[transformDirection];
             if (!completed.includes(transformIndex))
                 completed.push(transformIndex);

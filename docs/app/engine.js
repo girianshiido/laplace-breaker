@@ -61,7 +61,7 @@ function evaluate(e) {
         default: throw Error('Utilise d’abord la linéarité ou extrais le coefficient constant.');
     }
 }
-function linearity(e) {
+export function linearity(e) {
     if (e.kind !== 'L' && e.kind !== 'I')
         throw Error('Sélectionne un bloc portant une transformée.');
     if (e.child.kind !== 'sum')
@@ -72,13 +72,20 @@ function linearity(e) {
         return sign ? negative(wrap(body)) : wrap(body);
     }));
 }
-function extract(e) {
+export function extract(e) {
     if (e.kind !== 'L' && e.kind !== 'I')
         throw Error('Sélectionne une transformée contenant un coefficient constant.');
     const inner = e.child;
     const wrap = e.kind === 'L' ? L : I;
     if (inner.kind === 'product' && inner.terms[0].kind === 'q')
         return product(inner.terms[0], wrap(product(...inner.terms.slice(1))));
+    if (e.kind === 'L' && inner.kind === 'q' && inner.value.n && !isC(inner, 1)) {
+        return product(inner, L(C(1)));
+    }
+    if (e.kind === 'I' && inner.kind === 'fraction' && inner.top.kind === 'product' && inner.top.terms[0].kind === 'q') {
+        const [coefficient, ...factors] = inner.top.terms;
+        return product(coefficient, I(frac(product(...factors), inner.bottom)));
+    }
     if (e.kind === 'I' && inner.kind === 'fraction' && inner.top.kind === 'q' && !isC(inner.top, 1)) {
         return product(inner.top, I(frac(C(1), inner.bottom)));
     }
