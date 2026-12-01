@@ -246,3 +246,11 @@ dialog::backdrop{background:#070b16bd}
 .sum-grip{color:var(--mint);cursor:grab}
 .dragging .sum-grip{cursor:grabbing}
 [data-held-sign]{visibility:hidden}
+.level-card{min-width:0;overflow-wrap:anywhere}
+.level-card .card-top{flex-wrap:wrap}
+.level-card > :last-child{max-width:100%;overflow-x:auto}
+.hero-art{grid-template-columns:minmax(0,1fr)}
+@media(max-width:510px){
+  .hero{grid-template-columns:minmax(0,1fr)}
+  .level-card math{font-size:1rem}
+}

@@ -312,7 +312,8 @@ try {
   assert.equal(await page.locator('.campaign-section').count(), 4);
   assert.equal(await page.locator('.boss-card').count(), 4);
   assert.equal(await page.locator('[data-action="level"][data-value="FO04"].level-card .stars').getAttribute('aria-label'), '3 sur 3 étoiles');
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  assert.ok(overflow <= 0, `La campagne déborde de ${overflow} px.`);
   await page.locator('.boss-card[data-value="BFA"]').tap();
   await page.getByRole('heading', { name: 'Excitation et régime libre', exact: true }).waitFor();
   assert.deepEqual(errors, []);
