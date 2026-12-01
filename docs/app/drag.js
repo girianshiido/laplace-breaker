@@ -110,7 +110,8 @@ export function bindDrag(root, resolve, select, commit, signal) {
             paths.push(rootPath);
         const sign = target.closest('[data-sum-grip]');
         const cut = sign?.getAttribute('data-sum-grip');
-        hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board, cut), board, sign: sign ?? undefined,
+        const spectralDelay = target.closest('[data-delay-grip]')?.getAttribute('data-delay-grip');
+        hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board, cut, spectralDelay), board, sign: sign ?? undefined,
             started: false, moved: false, timer: window.setTimeout(start, holdDelay) };
     }, { signal });
     window.addEventListener('pointerdown', event => {

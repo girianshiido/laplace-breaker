@@ -1,6 +1,6 @@
 import { readLabID, resolveLab } from './lab.js';
 import { q, over, neg } from './exact.js';
-import { C, T, E, trig, derivative, derivative2, y, product, sum } from './expression.js';
+import { C, T, E, trig, delay, derivative, derivative2, y, product, sum } from './expression.js';
 export const levels = [
     { id: 'FO01', title: 'Retour au calme', description: 'Résoudre une équation homogène et identifier un original exponentiel.', a: 1, b: 1, forcing: 0, initial: 2 },
     { id: 'FO02', title: 'Mise en régime', description: 'Traiter une condition initiale nulle et décomposer une fraction à deux pôles.', a: 1, b: 3, forcing: 6, initial: 0 },
@@ -25,12 +25,17 @@ export const levels = [
     { id: 'BFA', title: 'Excitation et régime libre', description: 'Décompose une fraction associant un pôle réel et un quadratique, puis retrouve les trois contributions temporelles.', a: 1, b: 1, forcing: { kind: 'cos', scale: 1, frequency: 1 }, initial: -1 },
     { id: 'BSO', title: 'Réponse critique à un échelon', description: 'Isole le régime permanent et les deux termes transitoires associés au même pôle.', a: 1, b: 4, forcing: 4, initial: 0, second: { damping: 4, velocity: -1 } },
     { id: 'BOS', title: 'Retour oscillant à l’équilibre', description: 'Sépare le régime permanent et les oscillations amorties avec deux conditions initiales.', a: 2, b: 10, forcing: 10, initial: 0, second: { damping: 4, velocity: -1 } },
+    { id: 'FO09', title: 'Une commande différée', description: 'Applique la translation et décompose la fraction associée à la réponse retardée.', a: 1, b: 2, forcing: { kind: 'steps', steps: [{ at: 1, height: 3 }] }, initial: 0 },
+    { id: 'FO10', title: 'Réponse libre et retard', description: 'Identifie séparément le régime libre et la réponse à la commande retardée.', a: 1, b: 2, forcing: { kind: 'steps', steps: [{ at: 1, height: 3 }] }, initial: 1 },
+    { id: 'SO09', title: 'Oscillations après la commande', description: 'Complète le carré dans la fraction retardée et vérifie le raccordement des deux données.', a: 1, b: 2, forcing: { kind: 'steps', steps: [{ at: 3, height: 1 }] }, initial: 0, second: { damping: 2, velocity: 0 } },
+    { id: 'BDL', title: 'Une commande qui s’arrête', description: 'Superpose deux réponses retardées pour modéliser une commande qui s’allume puis s’éteint.', a: 1, b: 2, forcing: { kind: 'steps', steps: [{ at: 1, height: 3 }, { at: 3, height: -3 }] }, initial: 0 },
 ];
 export const worlds = [
     { id: 'first-order', title: 'Premier ordre', exercises: ['FO01', 'FO02', 'FO03', 'FO04', 'FO11', 'FO12', 'BFO'] },
     { id: 'first-order-advanced', title: 'Premier ordre avancé', exercises: ['FO05', 'FO06', 'FO07', 'FO08', 'BFA'] },
     { id: 'second-order', title: 'Second ordre', exercises: ['SO01', 'SO02', 'SO05', 'SO06', 'SO07', 'SO11', 'BSO'] },
     { id: 'oscillations', title: 'Les oscillations', exercises: ['SO03', 'SO04', 'SO10', 'BOS'] },
+    { id: 'retards', title: 'Les signaux retardés', exercises: ['FO09', 'FO10', 'SO09', 'BDL'] },
 ].map(({ id, title, exercises }) => ({
     id, title, exercises: exercises.map(code => levels.find(level => level.id === code)),
 }));
@@ -46,6 +51,8 @@ export const rate = (level) => over(neg(q(level.b)), q(level.a));
 function forcingExpr(forcing) {
     if (typeof forcing === 'number')
         return C(forcing);
+    if (forcing.kind === 'steps')
+        return sum(...forcing.steps.map(({ at, height }) => product(C(height), delay('delayT', q(at), C(1)))));
     const signal = forcing.kind === 'ramp' ? T : forcing.kind === 'exp' ? E(q(forcing.rate)) : trig(forcing.kind, q(forcing.frequency));
     return product(C(forcing.scale), signal);
 }
