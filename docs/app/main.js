@@ -1,3 +1,4 @@
+import { containsDelay, spectralConstant, hasSpectralOffset } from './spectrum.js';
 import { startDecomposition } from './decomposition.js';
 import { mountWorkshop } from './workshop.js';
 import { bindDrag } from './drag.js';
@@ -8,7 +9,7 @@ import { modeLabels, modeDescription, record, skillLabels, validMode } from './m
 import { labDefaults, labID, readLabID, resolveLab } from './lab.js';
 import { academy, laboratory, nav, progress, sectionOf } from './portal.js';
 import { q } from './exact.js';
-import { C, S, T, Y, y, negative, E, L, derivative, derivative2, pow, trig, isDerivative, affine, independent, at, replace, parentOf, sideOf, children, contains, frac, isC, poleFactor, product, splitSign, sum, terms, } from './expression.js';
+import { C, S, T, Y, y, negative, E, L, I, derivative, derivative2, pow, trig, delay, isDerivative, affine, independent, at, replace, parentOf, sideOf, children, contains, frac, isC, poleFactor, product, splitSign, sum, terms, } from './expression.js';
 import { campaignLevels, worlds, isBoss, problem, findLevel } from './content.js';
 import { labels, apply, oracle, fractionForWorkshop, inverseModel } from './engine.js';
 import { load, remember, stateOf, fresh, persist, awardStars } from './save.js';
@@ -46,7 +47,7 @@ const hasFormula = () => level?.lab?.settings.formula ?? true;
 const hasHints = () => level?.lab?.settings.hints ?? mode() !== 'expert';
 const assisted = () => mode() === 'guided' && hasHints() || session().hints > 0;
 const generated = (id) => /^G[12]-/.test(id);
-const localOps = ['linearity', 'scalar', 'evaluate', 'substitute', 'simplify', 'expand', 'factor', 'split', 'identify', 'reorder', 'move', 'common', 'factor-poles', 'cancel-factor', 'complete-square', 'center-numerator'];
+const localOps = ['linearity', 'scalar', 'evaluate', 'substitute', 'simplify', 'expand', 'factor', 'split', 'identify', 'reorder', 'move', 'common', 'factor-poles', 'cancel-factor', 'complete-square', 'center-numerator', 'translate'];
 const short = { factor: 'Factoriser par Y', split: 'Éléments simples', identify: 'Identifier l’original', evaluate: 'Calculer', substitute: 'Remplacer', move: 'Transposer', linearity: 'Scinder la somme', scalar: 'Sortir le coefficient' };
 const globals = [['add', '+'], ['subtract', '−'], ['multiply', '×'], ['divide', '÷']];
 function actionButton(action, text, options = {}) {
@@ -199,6 +200,8 @@ function choices(state) {
     else if (x.kind === 'I') {
         if (x.child.kind === 'sum')
             list.push('linearity');
+        else if (x.child.kind === 'delayS')
+            list.push('translate');
         else if (x.child.kind === 'fraction' && x.child.top.kind === 'q' && !isC(x.child.top, 1))
             list.push('scalar', 'identify');
         else
@@ -216,9 +219,9 @@ function choices(state) {
                 list.push('expand');
             const algebraic = state.domain === 'laplace' || !contains(x, 't', 'exp', 'sin', 'cos') && path.split('.').slice(0, -1)
                 .some((_, i, parts) => at(state.equation, parts.slice(0, i + 1).join('.')).kind === 'I');
-            if (algebraic && x.kind === 'sum' && contains(x, 'fraction'))
+            if (algebraic && x.kind === 'sum' && contains(x, 'fraction') && !containsDelay(x))
                 list.push('common');
-            if (algebraic && x.kind === 'fraction')
+            if (algebraic && x.kind === 'fraction' && !containsDelay(x))
                 list.push('split', 'factor-poles', 'cancel-factor');
             else if (algebraic && contains(x, 'power') && !contains(x, 'Y'))
                 list.push('factor-poles');
@@ -385,7 +388,8 @@ function practiced(kind, node) {
         case 'split-term':
         case 'linearity':
         case 'scalar': return 'linearity';
-        case 'identify': return 'inverse';
+        case 'identify':
+        case 'translate': return 'inverse';
         case 'split':
         case 'split-written': return 'fractions';
         case 'validate': return level?.second ? 'order2' : 'order1';
@@ -492,7 +496,7 @@ function scalarOwner(equation, path) {
         return transform;
     return wrapper.kind === 'I' && inner.kind === 'fraction' && !isC(scalar, 1) ? transform : undefined;
 }
-function gesture(paths, _board, sign) {
+function gesture(paths, _board, sign, spectralDelay) {
     const grip = { path: paths[0] };
     if (!level || armed)
         return grip;
@@ -503,6 +507,17 @@ function gesture(paths, _board, sign) {
         const source = sideOf(path);
         const equation = replace(eq, path, C(neutral));
         return { side: source, preview: math(equation[source], n) };
+    }
+    if (spectralDelay && state.domain === 'inverse') {
+        const node = at(eq, spectralDelay);
+        const parent = parentOf(spectralDelay);
+        if (node.kind === 'delayS' && parent && at(eq, parent).kind === 'I') {
+            const action = { kind: 'translate', paths: [parent] };
+            return { path: parent, plan: { action, kind: 'extract', block: parent,
+                    side: sideOf(spectralDelay), preview: math(replace(eq, spectralDelay, node.child)[sideOf(spectralDelay)], n),
+                    caption: 'Glisse le facteur exponentiel hors de la transformée inverse.',
+                    open: math(delay('delayS', node.shift, C(1)), n) } };
+        }
     }
     if (sign) {
         const scope = parentOf(parentOf(sign));
@@ -719,6 +734,10 @@ function formula(group = 'usual') {
         ['rules', 'Dérivée première', equationHTML({ left: L(derivative), right: derivativeFormula() }, n, 'laplace'), 'La valeur initiale est prise à droite.'],
         ['rules', 'Dérivée seconde', equationHTML({ left: L(derivative2), right: derivativeFormula(true) }, n, 'laplace'), 'La position initiale est multipliée par la variable de Laplace. La vitesse initiale se soustrait directement.'],
         ...trigFormulas(n),
+        ['inverse', 'Translation temporelle', equationHTML({
+                left: I(delay('delayS', q(2), frac(C(1), poleFactor(q(-1))))),
+                right: delay('delayT', q(2), E(q(-1))),
+            }, n, 'time'), 'L’exponentielle indique le retard. Décale l’original et conserve toujours l’échelon U(t−τ).', 'translate'],
         ['rules', 'Linéarité', '', 'Sépare les termes d’une somme et sors les coefficients constants. La règle vaut aussi pour la transformée inverse.', 'linearity'],
         ['algebra', 'Éléments simples', '', 'Pour un pôle réel d’ordre m, prévois une fraction à numérateur constant pour chaque puissance du facteur, de 1 à m. Pour un facteur quadratique irréductible simple, écris un numérateur affine. Identifie les coefficients après mise au même dénominateur.', 'split'],
     ];
@@ -833,7 +852,9 @@ function verification() {
         left: sum(product(C(level.a), acceleration ?? derivativeExpression), level.second?.damping ? product(C(level.second.damping), derivativeExpression) : C(0), level.b ? product(C(level.b), current().equation.right) : C(0)),
         right: problem(level).right,
     };
-    open('Vérification', `<p>Sur t ≥ 0, on dérive la solution puis on la substitue dans l’équation différentielle.</p>
+    open('Vérification', `<p>${typeof level.forcing === 'object' && level.forcing.kind === 'steps'
+        ? 'On vérifie l’équation sur chaque intervalle ouvert de fonctionnement et les raccordements à chaque commutation.'
+        : 'Sur t ≥ 0, on dérive la solution puis on la substitue dans l’équation différentielle.'}</p>
     <div class="equation-readout">${equationHTML({ left: derivative, right: derivativeExpression }, n, 'time')}</div>
     ${acceleration ? `<div class="equation-readout">${equationHTML({ left: derivative2, right: acceleration }, n, 'time')}</div>` : ''}
     <div class="equation-readout">${equationHTML(tested, n, 'time')}</div>
@@ -960,7 +981,7 @@ function lesson(skill, round = save.mastery[skill]?.attempts ?? 0) {
 }
 function readyToInvert(e) {
     const [, term] = splitSign(e);
-    if (isC(term, 0))
+    if (isC(term, 0) || term.kind === 'delayS')
         return true;
     if (term.kind !== 'fraction')
         return false;
@@ -1038,6 +1059,11 @@ function hint(manual = true) {
             else if (terms(equation.right).every(readyToInvert)) {
                 text = 'Applique la transformée inverse aux deux membres.';
             }
+            else if (containsDelay(equation.right)) {
+                path = 'right';
+                text = 'Sépare la contribution de chaque retard dans le membre droit.';
+                detail = 'Sélectionne le membre droit et choisis Réduire pour placer chaque facteur de retard devant sa fraction.';
+            }
             else {
                 try {
                     const { slots } = fractionForWorkshop(equation.right, level);
@@ -1064,19 +1090,19 @@ function hint(manual = true) {
                 }
             };
             const left = equation.left;
-            const A = affine(left);
-            const B = affine(equation.right);
-            const constant = left.kind === 'sum' ? left.terms.findIndex(term => independent(affine(term))) : -1;
-            if (constant >= 0 && !independent(A)) {
+            const leftConstant = spectralConstant(left);
+            const rightConstant = spectralConstant(equation.right);
+            const constant = left.kind === 'sum' ? left.terms.findIndex(spectralConstant) : -1;
+            if (constant >= 0 && !leftConstant) {
                 path = `left.${constant}`;
                 text = 'Regroupe les termes indépendants de Y dans le membre droit.';
                 detail = 'Sélectionne le terme à déplacer et utilise Transposer, ou ajoute son opposé aux deux membres.';
             }
-            else if (independent(A) && !independent(B)) {
+            else if (leftConstant && !rightConstant) {
                 text = 'L’inconnue a été regroupée dans le membre droit.';
                 detail = 'Utilise Échanger les membres pour poursuivre l’isolement.';
             }
-            else if (!independent(B)) {
+            else if (!rightConstant) {
                 path = 'right';
                 text = 'Regroupe les termes en Y dans un seul membre.';
                 detail = 'Soustrais le terme en Y du membre droit aux deux membres.';
@@ -1086,7 +1112,7 @@ function hint(manual = true) {
                 text = 'Les termes de gauche ont l’inconnue transformée comme facteur commun.';
                 detail = 'Sélectionne le membre gauche, puis Factoriser par Y.';
             }
-            else if (left.kind === 'product' && left.terms.at(-1)?.kind === 'Y' && !A.b.n.some(c => c.n)) {
+            else if (left.kind === 'product' && left.terms.at(-1)?.kind === 'Y' && !hasSpectralOffset(left)) {
                 path = 'left';
                 text = 'Divise les deux membres par le coefficient de l’inconnue.';
                 detail = 'Sélectionne le facteur dans Membre gauche ou saisis-le dans l’opération ÷.';
@@ -1108,6 +1134,10 @@ function hint(manual = true) {
             if (expr.kind === 'sum') {
                 text = 'Scinde la transformée inverse de la somme.';
                 detail = 'Tire un signe + ou − hors de la transformée inverse, ou choisis Scinder la somme.';
+            }
+            else if (expr.kind === 'delayS') {
+                text = 'Le facteur exponentiel indique un retard.';
+                detail = 'Glisse le facteur exponentiel hors du bloc, ou choisis Appliquer la translation.';
             }
             else if (needsSquare(expr)) {
                 path = `${pending[0]}.0`;

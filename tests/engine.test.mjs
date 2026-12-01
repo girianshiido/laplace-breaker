@@ -405,7 +405,7 @@ function transformToCoefficient(level, written = false) {
     if (written && ['derivative', 'derivative2'].includes(child.kind)) {
       const formula = child.kind === 'derivative2' ? "p²Y-py(0)-y′(0)" : 'pY-y0';
       run({ ...operations('derive', path, [formula]), variable: 'p' });
-    } else run(operations(child.kind === 'product' ? 'scalar' : 'evaluate', path));
+    } else run(operations(child.kind === 'sum' ? 'linearity' : child.kind === 'product' ? 'scalar' : 'evaluate', path));
   }
   while ((block = find(e => e.kind === 'initial' || e.kind === 'initialSlope'))) run(operations('substitute', block[0]));
   const leading = level.second
@@ -536,7 +536,7 @@ test('Le signe moins précède la fraction et son numérateur reste manipulable'
 
 test('Campagne · chaque exercice apparaît une fois et chaque parcours se termine par un défi', async () => {
   const { worlds, isBoss, campaignLevels } = await import('../docs/app/content.js');
-  assert.equal(worlds.length, 4);
+  assert.equal(worlds.length, 5);
   assert.equal(campaignLevels.length, new Set(campaignLevels.map(level => level.id)).size);
   assert.equal(campaignLevels.length, levels.length);
   assert.ok(worlds.every(world => world.exercises.every((level, i) => isBoss(level) === (i === world.exercises.length - 1))));
@@ -608,4 +608,54 @@ test('Tirer un signe scinde exactement à cet endroit, en direct et en inverse',
   const inverse = { domain: 'inverse', equation: { left: C(0), right: I(sum(frac(C(1), S), frac(C(2), S))) }, exclusions: [] };
   const result = apply(level, inverse, operations('split-at', 'right.0.1')).state.equation.right;
   assert.equal(serialize(result), serialize(sum(I(frac(C(1), S)), I(frac(C(2), S)))));
+});
+
+for (const id of ['FO09', 'FO10', 'SO09', 'BDL']) {
+  test(id + ' · la chaîne complète traite le retard et valide les raccordements', async () => {
+    const { trigInverse } = await import('../docs/app/fractions.js');
+    const level = findLevel(id);
+    const { run, state, find } = transformToCoefficient(level);
+    run({ kind: 'inverse' });
+    let count = 0;
+    for (let steps = 0; steps < 40; steps++) {
+      const match = find(e => e.kind === 'I');
+      if (!match) {
+        run({ kind: 'validate' });
+        assert.equal(count, id === 'BDL' ? 2 : 1);
+        assert.equal(state().domain, 'complete');
+        assert.match(equationTeX(state().equation, { variable: 'p', causal: false }, 'complete'), /U\\left\(t-/);
+        return;
+      }
+      const [path, { child }] = match;
+      if (child.kind === 'sum') { run(operations('linearity', path)); continue; }
+      if (child.kind === 'delayS') {
+        count++;
+        run(operations('translate', path));
+        const values = id === 'SO09' ? ['1/2', '-1/2', '-1'] : ['3/2', '-3/2'];
+        run(operations('split', path + '.0.0', values));
+        continue;
+      }
+      let model;
+      try { model = trigInverse(child); } catch { /* Pôle réel. */ }
+      if (model) {
+        if (model.cosine.n && model.sine.n) { run(operations('center-numerator', path + '.0')); continue; }
+        const wave = model.cosine.n ? 'cos' : 'sin';
+        run(operations('identify', path, [wave, str(model.rate), str(model.frequency), str(model.cosine.n ? model.cosine : model.sine)]));
+      } else if (!isC(child.top, 1)) run(operations('scalar', path));
+      else {
+        const { root, order } = inverseModel(child);
+        run(operations('identify', path, [str(root), String(order - 1)]));
+      }
+    }
+    assert.fail('L’inversion doit se terminer.');
+  });
+}
+
+test('Une discontinuité de y ou, au second ordre, de y′ invalide le raccordement', async () => {
+  const { delay, trig } = await import('../docs/app/expression.js');
+  const first = findLevel('FO09');
+  assert.throws(() => oracle(first, delay('delayT', q(1), C(1))), /continue/);
+  const second = findLevel('SO09');
+  const ramp = delay('delayT', q(3), product(E(q(-1)), trig('sin', q(1))));
+  assert.throws(() => oracle(second, ramp), /raccorder/);
 });

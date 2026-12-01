@@ -11,6 +11,7 @@ export const Y = { kind: 'Y' };
 export const y = { kind: 'y' };
 export const initial = { kind: 'initial' };
 export const derivative = { kind: 'derivative' };
+export const delay = (kind, shift, child) => shift.n && !isC(child, 0) ? { kind, shift, child } : child;
 export const L = (child) => ({ kind: 'L', child });
 export const I = (child) => ({ kind: 'I', child });
 export const frac = (top, bottom) => ({ kind: 'fraction', top, bottom });
@@ -50,7 +51,9 @@ export function children(e) {
         case 'fraction': return [e.top, e.bottom];
         case 'power':
         case 'L':
-        case 'I': return [e.child];
+        case 'I':
+        case 'delayS':
+        case 'delayT': return [e.child];
         default: return [];
     }
 }
@@ -92,6 +95,8 @@ export function replace(equation, path, next) {
         case 'power':
         case 'L':
         case 'I':
+        case 'delayS':
+        case 'delayT':
             updated = { ...expression, child: parts[0] };
             break;
         default: throw Error('Cette sous-expression ne possède pas de bloc interne.');

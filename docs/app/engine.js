@@ -1,8 +1,9 @@
+import { containsDelay, spectrum, spectrumEqual, spectrumExpr } from './spectrum.js';
 import { derivativeFormula, firstDerivative, writtenSplit } from './construction.js';
 import { q, eq, zero, one, neg, times, readQ, rf, rEq, rAdd, rDiv, rMul, rNeg, isZero } from './exact.js';
-import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, E, trig, isDerivative, L, I, frac, pow, poleFactor, isC, affine, affineEq, affineExpr, independent, rfExpr, } from './expression.js';
+import { at, replace, sideOf, parentOf, serialize, same, contains, sum, product, terms, negative, splitSign, C, S, Y, y, E, trig, delay, isDerivative, L, I, frac, pow, poleFactor, isC, affine, affineEq, independent, rfExpr, } from './expression.js';
 import { problem } from './content.js';
-import { timeTerms, collectTime, expressionForTime, derivativeOf, valueAtZero } from './time.js';
+import { timeTerms, collectTime, expressionForTime, derivativeOf, valueAtZero, hasJump } from './time.js';
 import { alone, commonDenominator, factorPoles, cancelFactor, inverseModel, fractionForWorkshop, completeSquare, trigInverse, centerNumerator } from './fractions.js';
 import { decompositionTerms } from './decomposition.js';
 export { fractionForWorkshop, inverseModel } from './fractions.js';
@@ -18,6 +19,7 @@ export const labels = {
     multiply: 'Multiplier les deux membres', divide: 'Diviser les deux membres',
     derive: 'Construire la formule de dérivation', 'split-written': 'Construire les éléments simples',
     'transfer-factor': 'Diviser par ce facteur', 'split-term': 'Séparer ce terme', 'split-at': 'Scinder au niveau du signe', 'expand-clean': 'Développer et calculer',
+    translate: 'Appliquer la translation',
     validate: 'Vérifier la solution', swap: 'Échanger les membres',
     'complete-square': 'Compléter le carré', 'center-numerator': 'Scinder le numérateur autour du centre',
     common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Simplifier par un facteur commun',
@@ -48,6 +50,7 @@ function evaluate(e) {
     const child = e.child;
     switch (child.kind) {
         case 'q': return child.value.n ? frac(child, S) : C(0);
+        case 'delayT': return delay('delayS', child.shift, evaluate(L(child.child)));
         case 't': return frac(C(1), pow(S, 2));
         case 'exp': return frac(C(1), poleFactor(child.value));
         case 'y': return Y;
@@ -158,10 +161,11 @@ function global(state, action) {
     if (state.domain !== 'laplace')
         throw Error('Les opérations algébriques s’effectuent dans le domaine de Laplace.');
     const equation = state.equation;
-    affine(equation.left);
-    affine(equation.right);
+    spectrum(equation.left);
+    spectrum(equation.right);
     const operand = globalOperand(action, state);
-    const operands = affine(operand);
+    const delayed = containsDelay(equation.left) || containsDelay(equation.right) || containsDelay(operand);
+    const operands = containsDelay(operand) ? undefined : affine(operand);
     let transform;
     let exclusions = state.exclusions;
     switch (action.kind) {
@@ -173,6 +177,8 @@ function global(state, action) {
             break;
         case 'multiply':
         case 'divide': {
+            if (!operands)
+                throw Error('Choisis un facteur rationnel sans retard pour multiplier ou diviser.');
             if (!independent(operands))
                 throw Error('Le facteur doit être indépendant de l’inconnue : sa non-nullité ne serait pas garantie.');
             if (isZero(operands.b.n))
@@ -186,11 +192,16 @@ function global(state, action) {
     if (serialize(updated).length > 12000)
         throw Error('L’équation est trop longue. Réduis un membre avant de poursuivre.');
     for (const side of ['left', 'right']) {
+        if (delayed) {
+            spectrum(updated[side]);
+            continue;
+        }
         const value = affine(equation[side]);
+        const factor = operands;
         const expected = action.kind === 'add' || action.kind === 'subtract'
-            ? { a: rAdd(value.a, action.kind === 'add' ? operands.a : rNeg(operands.a)), b: rAdd(value.b, action.kind === 'add' ? operands.b : rNeg(operands.b)) }
-            : action.kind === 'multiply' ? { a: rMul(value.a, operands.b), b: rMul(value.b, operands.b) }
-                : { a: rDiv(value.a, operands.b), b: rDiv(value.b, operands.b) };
+            ? { a: rAdd(value.a, action.kind === 'add' ? factor.a : rNeg(factor.a)), b: rAdd(value.b, action.kind === 'add' ? factor.b : rNeg(factor.b)) }
+            : action.kind === 'multiply' ? { a: rMul(value.a, factor.b), b: rMul(value.b, factor.b) }
+                : { a: rDiv(value.a, factor.b), b: rDiv(value.b, factor.b) };
         proportional(affine(updated[side]), expected);
     }
     return { action, state: { ...state, equation: updated, exclusions }, operand };
@@ -310,6 +321,9 @@ export function oracle(level, e) {
         throw Error('La solution proposée ne satisfait pas y(0).');
     if (level.second && !eq(valueAtZero(derivative), q(level.second.velocity)))
         throw Error('La solution proposée ne satisfait pas y′(0).');
+    if (hasJump(basis) || level.second && hasJump(derivative)) {
+        throw Error(level.second ? 'La solution et sa dérivée doivent se raccorder au moment de chaque commutation.' : 'La solution doit rester continue au moment de chaque commutation.');
+    }
     if (residual.length)
         throw Error('Après dérivation et substitution, le premier membre ne redonne pas le second membre.');
     return { basis, derivative, secondDerivative, initialValue };
@@ -331,9 +345,12 @@ export function apply(level, state, action) {
     if (action.kind === 'inverse') {
         if (domain !== 'laplace' || equation.left.kind !== 'Y')
             throw Error('Isole d’abord l’inconnue transformée dans le membre gauche.');
-        const value = alone(equation.right);
-        if (!isZero(value.n) && value.n.length >= value.d.length)
-            throw Error('La fraction est impropre. Les impulsions ne sont pas étudiées ici.');
+        for (const { value } of spectrum(equation.right)) {
+            if (!independent(value))
+                throw Error('Le membre droit contient encore l’inconnue transformée.');
+            if (!isZero(value.b.n) && value.b.n.length >= value.b.d.length)
+                throw Error('La fraction est impropre. Les impulsions ne sont pas étudiées ici.');
+        }
         return { action, state: { ...state, domain: 'inverse', equation: { left: y, right: I(equation.right) } } };
     }
     if (action.kind === 'validate') {
@@ -393,7 +410,7 @@ export function apply(level, state, action) {
                 next = expressionForTime(timeTerms(value));
             }
             else
-                next = affineExpr(affine(value));
+                next = spectrumExpr(value);
             break;
         }
         case 'expand':
@@ -428,6 +445,13 @@ export function apply(level, state, action) {
             next = writtenSplit(value, action.values?.[0] ?? '', action.variable ?? 's');
             break;
         }
+        case 'translate': {
+            if (domain !== 'inverse' || value.kind !== 'I' || value.child.kind !== 'delayS') {
+                throw Error('Sélectionne une transformée inverse contenant un facteur de retard devant une fraction.');
+            }
+            next = delay('delayT', value.child.shift, I(value.child.child));
+            break;
+        }
         case 'identify':
             next = identify(value, action.values ?? []);
             break;
@@ -442,7 +466,12 @@ export function apply(level, state, action) {
     if (same(value, next))
         throw Error('Cette écriture est déjà sous cette forme.');
     if (insideInverse || (domain === 'laplace' && !contains(value, 'L', 'initial', 'initialSlope'))) {
-        proportional(affine(value), affine(next));
+        if (containsDelay(value) || containsDelay(next)) {
+            if (!spectrumEqual(value, next))
+                throw Error('Cette réécriture modifierait la valeur de l’expression.');
+        }
+        else
+            proportional(affine(value), affine(next));
     }
     const updated = replace(equation, path, next);
     if (serialize(updated).length > 12000)
