@@ -212,8 +212,6 @@ function choices(state) {
         else
             list.push('identify');
     }
-    else if (x.kind === 'initial' || x.kind === 'initialSlope')
-        list.push('substitute');
     else if (children(x).length) {
         const ready = !contains(x, 'L', 'initial', 'initialSlope', 'I');
         if (ready) {
@@ -243,6 +241,8 @@ function choices(state) {
         else if (x.kind === 'product' && x.terms.some(term => term.kind === 'sum'))
             list.push('expand');
     }
+    if (initialConditionPath(state.equation, path))
+        list.push('substitute');
     if (scalarOwner(state.equation, path))
         list.push('scalar');
     if (state.domain === 'laplace') {
@@ -505,6 +505,19 @@ function pick(path) {
     inspected = selected.includes(path) ? path : selected.at(-1);
     render();
 }
+function isInitialCondition(node) {
+    return node.kind === 'initial' || node.kind === 'initialSlope';
+}
+function initialConditionPath(equation, path) {
+    const node = at(equation, path);
+    if (isInitialCondition(node))
+        return path;
+    if (node.kind !== 'product')
+        return;
+    const index = node.terms.findIndex(isInitialCondition);
+    if (index >= 0 && !node.terms.slice(index + 1).some(isInitialCondition))
+        return `${path}.${index}`;
+}
 function scalarOwner(equation, path) {
     const parent = parentOf(path);
     const transform = parent && parentOf(parent);
@@ -615,8 +628,9 @@ function useRule(rule) {
         return;
     }
     const state = current();
-    const owner = rule === 'scalar' && selected.length === 1 ? scalarOwner(state.equation, selected[0]) : undefined;
-    const paths = owner ? [owner] : [...selected];
+    const target = selected.length === 1 && (rule === 'scalar' ? scalarOwner(state.equation, selected[0])
+        : rule === 'substitute' ? initialConditionPath(state.equation, selected[0]) : undefined);
+    const paths = target ? [target] : [...selected];
     const node = at(state.equation, paths[0]);
     const n = notation();
     try {
@@ -1351,6 +1365,8 @@ app.addEventListener('click', event => {
                 perform({ kind: 'scalar', paths: [owner] });
             else if (part && part !== value)
                 pick(part);
+            else if (grip && isInitialCondition(at(current().equation, grip)))
+                pick(grip);
             else if (grip && value && selected.includes(value) && grip.startsWith(value + '.')) {
                 const path = grip.split('.').slice(0, value.split('.').length + 2).join('.');
                 pick(path);
