@@ -1,6 +1,6 @@
 import { constant, variable, calculateNumbers, negateExpression, mergeArrival, expressionSum, expressionTerms, fromAffine, evaluateExpression, scaled, scaleExpression, replaceVariable, hasVariable, simpleTerm, canExpand, expandExpression, boundExpression } from './expression.js';
 import { rat, add, sub, mul, div, neg, zero, one, equal, str, readRational } from './rational.js';
-export const variables = ['x', 'y', 'z'];
+export const variables = ['x', 'y', 'z', 'w'];
 /** Old event journals replay through transformSystem; new player actions obey the lesson. */
 export function methodAllows(method, action) {
     if (action.kind === 'isolate')

@@ -5,7 +5,7 @@ import { transformForMethod, verifySystem, rowHasVariable, writtenSides, isolate
 import { expressionTerms, canExpand, simpleTerm } from './equation-breaker/expression.js';
 import { str } from './exact.js';
 import { bindDrag } from './drag.js';
-const letter = (index) => 'abc'[index] ?? 'c';
+const letter = (index) => 'abcd'[index] ?? 'c';
 const caption = '<p class="drag-caption" role="status"></p>';
 const equal = '<span class="equal" aria-label="égale">=</span>';
 function systemExpr(e) {
@@ -186,7 +186,7 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
             text(label);
         }
         catch (e) {
-            text(e.message.replace(/\b([xyz])\b/g, (_, v) => letter('xyz'.indexOf(v))), true);
+            text(e.message.replace(/\b([xyzw])\b/g, (_, v) => letter('xyzw'.indexOf(v))), true);
         }
         paint();
     }
@@ -194,16 +194,18 @@ export function mountWorkshop({ root, dialog, notation, initial, onFinish, alter
         const primary = paths.at(-1);
         const { row, side, index } = fromPath(board, primary);
         const data = current().rows[row];
-        const term = expressionTerms(writtenSides(data)[side])[index];
+        const terms = expressionTerms(writtenSides(data)[side]);
+        const term = terms[index];
+        const preview = (replacement) => math(sum(...terms.flatMap((item, i) => i === index ? replacement ? [replacement] : [] : [systemExpr(item)])), notation);
         const node = systemExpr(term);
         const grip = { path: primary, plan: { action: { kind: 'written-move', row, side, term: index, merge: true },
-                kind: 'cross', block: primary, caption: 'Dépose le terme de l’autre côté du signe égal.', open: math(node, notation), crossed: math(negative(node), notation) } };
+                kind: 'cross', block: primary, side, preview: preview(), caption: 'Dépose le terme de l’autre côté du signe égal.', open: math(node, notation), crossed: math(negative(node), notation) } };
         if (paths[0] === primary + '.0' && term.kind === 'scale') {
             const simple = simpleTerm(term);
             if (simple?.variable !== null && simple?.variable !== undefined) {
                 try {
                     const action = factorAction(row, data, side, simple.variable, 'coefficient', index);
-                    grip.plan = { action, kind: 'cross', block: primary, caption: 'Dépose le coefficient dans l’autre membre pour diviser.',
+                    grip.plan = { action, kind: 'cross', block: primary, side, preview: preview(parameter(simple.variable)), caption: 'Dépose le coefficient dans l’autre membre pour diviser.',
                         open: math(C(simple.q), notation), crossed: math(frac(C(1), C(simple.q)), notation) };
                 }
                 catch { /* Ce coefficient ne peut pas être saisi séparément. */ }

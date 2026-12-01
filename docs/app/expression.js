@@ -1,6 +1,10 @@
 import { q, eq, neg, ps, rf, rz, ro, isZero, rAdd, rDiv, rMul, rEq } from './exact.js';
 export const C = (value) => ({ kind: 'q', value: typeof value === 'number' ? q(value) : value });
 export const E = (value) => ({ kind: 'exp', value });
+export const trig = (kind, value) => ({ kind, value });
+export const initialSlope = { kind: 'initialSlope' };
+export const derivative2 = { kind: 'derivative2' };
+export const isDerivative = (e) => e.kind === 'derivative' || e.kind === 'derivative2';
 export const S = { kind: 's' };
 export const T = { kind: 't' };
 export const Y = { kind: 'Y' };

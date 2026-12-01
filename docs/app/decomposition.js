@@ -1,33 +1,41 @@
-import { one, zero, eq, neg, isZero, pDivide, pEq, pMul, rf } from './exact.js';
-import { at, parentOf, replace, terms, frac, sum, product, C, S, pow, poleFactor, polyExpr, same } from './expression.js';
+import { one, zero, isZero, pDivide, pEq, pMul, rf } from './exact.js';
+import { at, parentOf, replace, terms, frac, sum, product, C, S, pow, polyExpr, same, isC } from './expression.js';
 import { alone, fractionForWorkshop } from './fractions.js';
 export const parameter = (index) => ({ kind: 'parameter', index });
 function factored(p, slots) {
-    const keys = [];
-    for (const { root } of slots)
-        if (!keys.some(r => eq(r, root)))
-            keys.push(root);
+    const keys = slots.map(slot => slot.denominator);
     let remainder = p;
     const factors = [];
-    for (const root of keys) {
+    for (const key of keys) {
         let order = 0;
         while (remainder.length > 1) {
-            const [next, rest] = pDivide(remainder, [neg(root), one]);
+            const [next, rest] = pDivide(remainder, key);
             if (!isZero(rest))
                 break;
             remainder = next;
             order++;
         }
         if (order)
-            factors.push(pow(poleFactor(root), order));
+            factors.push(pow(polyExpr(key), order));
     }
     return product(...factors, polyExpr(remainder));
+}
+export function decompositionTerms(slots, factors, coefficients) {
+    return slots.flatMap((slot, i) => {
+        if (slot.numerator) {
+            const top = sum(isC(coefficients[i], 0) ? C(0) : product(coefficients[i], S), coefficients[i + 1]);
+            return isC(top, 0) ? [] : [frac(top, factors[i])];
+        }
+        if (i && slots[i - 1].numerator)
+            return [];
+        return isC(coefficients[i], 0) ? [] : [frac(coefficients[i], factors[i])];
+    });
 }
 export function startDecomposition(source, level) {
     const { value, slots, factors } = fractionForWorkshop(source, level);
     return {
         equation: { left: frac(polyExpr(value.n), factored(value.d, slots)),
-            right: sum(...factors.map((f, index) => frac(parameter(index), f))) },
+            right: sum(...decompositionTerms(slots, factors, slots.map((_, index) => parameter(index)))) },
         size: slots.length, slots,
     };
 }

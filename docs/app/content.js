@@ -1,6 +1,6 @@
 import { readLabID, resolveLab } from './lab.js';
 import { q, over, neg } from './exact.js';
-import { C, T, E, derivative, y, product, sum } from './expression.js';
+import { C, T, E, trig, derivative, derivative2, y, product, sum } from './expression.js';
 export const levels = [
     { id: 'FO01', title: 'Retour au calme', description: 'Résoudre une équation homogène et identifier un original exponentiel.', a: 1, b: 1, forcing: 0, initial: 2 },
     { id: 'FO02', title: 'Mise en régime', description: 'Traiter une condition initiale nulle et décomposer une fraction à deux pôles.', a: 1, b: 3, forcing: 6, initial: 0 },
@@ -11,16 +11,29 @@ export const levels = [
     { id: 'FO07', title: 'Résonance', description: 'Identifier un original lorsque le pôle de l’excitation coïncide avec celui de l’équation.', a: 1, b: 2, forcing: { kind: 'exp', scale: 1, rate: -2 }, initial: 1 },
     { id: 'FO11', title: 'Au repos', description: 'Traiter une donnée initiale et un second membre nuls.', a: 1, b: 1, forcing: 0, initial: 0 },
     { id: 'FO12', title: 'Point d’équilibre', description: 'Repérer les facteurs qui s’annulent et retrouver une solution constante.', a: 1, b: 2, forcing: 4, initial: 2 },
+    { id: 'FO08', title: 'Forçage sinusoïdal', description: 'Décompose une fraction qui combine un facteur linéaire et un quadratique irréductible.', a: 1, b: 1, forcing: { kind: 'sin', scale: 1, frequency: 1 }, initial: 0 },
+    { id: 'SO01', title: 'Deux modes de décroissance', description: 'Utilise la formule de la dérivée seconde et traite deux pôles simples.', a: 1, b: 2, forcing: 0, initial: 1, second: { damping: 3, velocity: 0 } },
+    { id: 'SO02', title: 'Pôle double', description: 'Reconnais un original produit de t et d’une exponentielle.', a: 1, b: 4, forcing: 0, initial: 0, second: { damping: 4, velocity: 1 } },
+    { id: 'SO03', title: 'Oscillations libres', description: 'Distingue sinus et cosinus et tiens compte de la vitesse initiale négative.', a: 1, b: 4, forcing: 0, initial: 1, second: { damping: 0, velocity: -2 } },
+    { id: 'SO04', title: 'Oscillations amorties', description: 'Complète le carré pour reconnaître la pulsation et l’amortissement.', a: 1, b: 5, forcing: 0, initial: 1, second: { damping: 2, velocity: 0 } },
+    { id: 'SO05', title: 'Mise en régime du second ordre', description: 'Combine une excitation constante et trois pôles simples.', a: 1, b: 2, forcing: 6, initial: 0, second: { damping: 3, velocity: 0 } },
+    { id: 'SO06', title: 'Coefficient dominant', description: 'Distribue le coefficient dominant et traite une vitesse initiale négative.', a: 2, b: 4, forcing: 0, initial: 2, second: { damping: 6, velocity: -1 } },
+    { id: 'SO07', title: 'Suivi d’une rampe', description: 'Repère le facteur commun et retrouve un original polynomial.', a: 1, b: 1, forcing: { kind: 'ramp', scale: 1 }, initial: 0, second: { damping: 0, velocity: 1 } },
+    { id: 'SO10', title: 'Deux données initiales', description: 'Compare les contributions des deux données initiales dans une oscillation amortie.', a: 1, b: 5, forcing: 0, initial: 2, second: { damping: 2, velocity: -3 } },
+    { id: 'SO11', title: 'Au repos, second ordre', description: 'Vérifie la solution nulle en tenant compte des deux conditions initiales.', a: 1, b: 2, forcing: 0, initial: 0, second: { damping: 3, velocity: 0 } },
 ];
 export const problem = (level) => ({
-    left: sum(product(C(level.a), derivative), product(C(level.b), y)),
+    left: sum(product(C(level.a), level.second ? derivative2 : derivative), level.second?.damping ? product(C(level.second.damping), derivative) : C(0), level.b ? product(C(level.b), y) : C(0)),
     right: forcingExpr(level.forcing),
 });
+export const characteristic = (level) => level.second
+    ? [q(level.b), q(level.second.damping), q(level.a)] : [q(level.b), q(level.a)];
 export const rate = (level) => over(neg(q(level.b)), q(level.a));
 function forcingExpr(forcing) {
     if (typeof forcing === 'number')
         return C(forcing);
-    return product(C(forcing.scale), forcing.kind === 'ramp' ? T : E(q(forcing.rate)));
+    const signal = forcing.kind === 'ramp' ? T : forcing.kind === 'exp' ? E(q(forcing.rate)) : trig(forcing.kind, q(forcing.frequency));
+    return product(C(forcing.scale), signal);
 }
 export const forcingRate = (level) => q(typeof level.forcing === 'object' && level.forcing.kind === 'exp' ? level.forcing.rate : 0);
 export const families = { H: 'Homogène', C: 'Second membre constant', R: 'Rampe', E: 'Exponentielle', D: 'Résonance' };

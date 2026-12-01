@@ -229,3 +229,10 @@ dialog::backdrop{background:#070b16bd}
 .workshop-arena .system-row+.system-row{border-top:1px solid var(--line)}
 .workshop-arena .side{padding-block:.16rem}
 .workshop-feedback{color:var(--mint)}
+
+.drag-source{position:relative}
+.drag-source > :not(.drag-preview){visibility:hidden}
+.drag-preview{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}
+.dragging .equal{color:var(--mint)}
+.equal{min-inline-size:1.75rem;text-align:center}
+.campaign-section + .campaign-section{margin-top:1.7rem}

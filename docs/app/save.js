@@ -33,7 +33,7 @@ function validAction(value) {
     if (a.variable !== undefined && a.variable !== 's' && a.variable !== 'p')
         return false;
     return Array.isArray(a.paths) && a.paths.length <= 32 && a.paths.every(path) &&
-        (a.values === undefined || Array.isArray(a.values) && a.values.length <= 3 && a.values.every(v => typeof v === 'string' && v.length <= (kind === 'derive' || kind === 'split-written' ? 100 : 40)));
+        (a.values === undefined || Array.isArray(a.values) && a.values.length <= 4 && a.values.every(v => typeof v === 'string' && v.length <= (kind === 'derive' || kind === 'split-written' ? 100 : 40)));
 }
 const count = (value) => Number.isInteger(value) ? Math.min(10000, Math.max(0, Number(value))) : 0;
 export function load() {

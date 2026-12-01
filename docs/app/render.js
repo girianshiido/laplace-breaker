@@ -31,17 +31,25 @@ function expression(f, e, notation) {
     const render = (child) => expression(f, child, notation);
     switch (e.kind) {
         case 'q': return rational(f, e.value);
-        case 'parameter': return mi(f, 'abc'[e.index] ?? 'c');
+        case 'parameter': return mi(f, 'abcd'[e.index] ?? '?');
         case 'exp': {
             const rate = e.value.n === e.value.d ? '' : e.value.n === -e.value.d ? mo(f, '−') : rational(f, e.value);
             return sup(f, mi(f, 'e'), rate + mi(f, 't'));
+        }
+        case 'sin':
+        case 'cos': {
+            const symbol = f === 'tex' ? '\\' + e.kind : e.kind;
+            const frequency = e.value.n === e.value.d ? '' : rational(f, e.value);
+            return mi(f, symbol) + paren(f, frequency + mi(f, 't'));
         }
         case 's': return mi(f, notation.variable);
         case 't': return mi(f, 't');
         case 'Y': return func(f, 'Y', notation.variable);
         case 'y': return func(f, 'y', 't');
         case 'initial': return mi(f, 'y') + paren(f, mn(f, '0'));
+        case 'initialSlope': return mi(f, f === 'html' ? 'y′' : "y'") + paren(f, mn(f, '0'));
         case 'derivative': return mi(f, f === 'html' ? 'y′' : "y'") + paren(f, mi(f, 't'));
+        case 'derivative2': return mi(f, f === 'html' ? 'y″' : "y''") + paren(f, mi(f, 't'));
         case 'sum': return e.terms.map((term, i) => {
             const [negative, positive] = splitSign(term);
             return (negative ? mo(f, '−') : i ? mo(f, '+') : '') + render(positive);
@@ -145,7 +153,7 @@ export const functionLabel = (label, n) => label.replace(/\bs\b/g, n.variable);
 export const yLabel = (n, domain) => n.causal && (domain === 'inverse' || domain === 'complete')
     ? mathWrap('<msub><mi>y</mi><mi>c</mi></msub>' + paren('html', mi('html', 't'))) : math({ kind: 'y' }, n);
 export const ILabel = mathWrap(sup('html', mi('html', 'ℒ'), mo('html', '−') + mn('html', '1')));
-export const initialHTML = (n, value) => equationHTML({ left: { kind: 'initial' }, right: C(value) }, n, 'time');
+export const initialHTML = (n, value, slope = false) => equationHTML({ left: { kind: slope ? 'initialSlope' : 'initial' }, right: C(value) }, n, 'time');
 export function explain(operation, n, operand = '') {
     const text = {
         direct: n.causal ? 'On applique la transformée de Laplace aux deux membres. Chaque terme sur t ≥ 0 est prolongé par zéro. Y est la transformée de y(t)U(t).' : 'On applique la transformée de Laplace aux deux membres sur t ≥ 0 et on note Y la transformée de y.',
@@ -153,10 +161,10 @@ export function explain(operation, n, operand = '') {
         'expand-clean': 'On distribue le facteur et on calcule les produits numériques.',
         linearity: 'Par linéarité, la transformée d’une somme est la somme des transformées.',
         scalar: 'Par linéarité, on sort le coefficient constant de la transformée.',
-        derive: 'On construit la transformée de la dérivée en soustrayant la donnée initiale.',
+        derive: 'On construit la transformée de la dérivée à l’aide des données initiales.',
         'split-written': 'On construit une somme d’éléments simples et on vérifie son équivalence.',
         evaluate: 'On applique la formule de transformée directe au bloc choisi.',
-        substitute: 'On remplace y(0) par la valeur initiale donnée.',
+        substitute: 'On remplace la condition initiale sélectionnée par sa valeur.',
         add: `On ajoute ${operand} à chacun des deux membres.`,
         subtract: `On soustrait ${operand} à chacun des deux membres.`,
         multiply: `On multiplie les deux membres par ${operand}, sur un demi-plan commun où ce facteur est défini et non nul.`,
@@ -166,6 +174,8 @@ export function explain(operation, n, operand = '') {
         simplify: 'On réduit l’expression sélectionnée en conservant sa valeur.',
         swap: 'On échange le membre gauche et le membre droit de l’égalité.',
         common: 'On ramène les termes sélectionnés au même dénominateur, sans réduire le numérateur.',
+        'complete-square': 'On complète le carré pour faire apparaître la variable décalée.',
+        'center-numerator': 'On scinde le numérateur en un multiple de la variable décalée et un terme constant.',
         'factor-poles': 'On factorise le polynôme en faisant apparaître ses facteurs linéaires.',
         'cancel-factor': 'On simplifie un facteur commun au numérateur et au dénominateur, sur le demi-plan où il ne s’annule pas.',
         expand: 'On distribue le facteur sur chaque terme de la somme.',
@@ -174,7 +184,7 @@ export function explain(operation, n, operand = '') {
         inverse: n.causal ? 'On applique la transformée inverse aux deux membres. Le membre gauche devient le prolongement causal de y, noté y_c.' : 'On applique la transformée inverse aux deux membres pour revenir à y(t) sur t ≥ 0.',
         identify: 'On identifie l’original à l’aide du formulaire.',
         reorder: 'On permute les termes de la somme.',
-        validate: 'Sur t ≥ 0, on dérive la solution y puis on la substitue dans l’équation différentielle. L’équation et la condition initiale sont vérifiées exactement.',
+        validate: 'Sur t ≥ 0, on dérive la solution y puis on la substitue dans l’équation différentielle. L’équation et les données initiales sont vérifiées exactement.',
     };
     return text[operation] ?? '';
 }
