@@ -16,7 +16,7 @@ try {
   const press = async (name, value) => action(name, value).first().tap();
   const pick = (path, within = '.arena-scroll') => {
     const target = page.locator(`${within} [data-action="pick"][data-value="${path}"]`);
-    return within === '.arena-scroll' ? target.tap({ position: { x: 2, y: 8 } }) : target.tap();
+    return within === '.arena-scroll' ? target.tap({ position: { x: 6, y: 2 } }) : target.tap();
   };
   const local = async (rule, path, within) => {
     await pick(path, within);
@@ -352,7 +352,7 @@ try {
   assert.match(await arena.locator('.math-token[data-value="left.2"]').textContent(), /−1/);
   await press('undo');
   await page.setViewportSize({ width: 360, height: 800 });
-  await pick('left.2');
+  await slopeSign.tap();
   await arena.locator('.math-token.selected[data-value="left.2"]').waitFor();
   assert.notEqual(await slopeSign.evaluate(sign => getComputedStyle(sign).color), inactiveSignColor);
   await substitute.tap();
