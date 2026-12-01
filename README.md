@@ -1,6 +1,6 @@
 # Laplace Breaker
 
-Jeu de résolution d’équations différentielles du premier et du second ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.4.0 propose 19 exercices. Elle ajoute la dérivée seconde, les conditions initiales sur la position et la vitesse, la complétion du carré, les oscillations libres et amorties et le forçage sinusoïdal.
+Jeu de résolution d’équations différentielles du premier et du second ordre par transformée de Laplace, conçu pour les étudiants de BTS. La version 0.4.1 propose 19 exercices. Elle ajoute la dérivée seconde, les conditions initiales sur la position et la vitesse, la complétion du carré, les oscillations libres et amorties et le forçage sinusoïdal.
 
 [Jouer sur GitHub Pages](https://girianshiido.github.io/laplace-breaker/)
 

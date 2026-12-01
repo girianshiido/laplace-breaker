@@ -520,3 +520,16 @@ test('Extraction d’un facteur dans ℒ(2t) et au numérateur de ℒ⁻¹(2/s)'
     operations('scalar', 'right')).state;
   assert.equal(serialize(inverse.equation.right), serialize(product(C(2), I(frac(C(1), S)))));
 });
+
+test('Le signe moins précède la fraction et son numérateur reste manipulable', async () => {
+  const { playMath } = await import('../docs/app/render.js');
+  const { frac, S, poleFactor } = await import('../docs/app/expression.js');
+  const notation = { variable: 's', causal: false };
+  const term = frac(C(-3), poleFactor(q(-2)));
+  const block = playMath(term, notation, 'right.1');
+  assert.match(block, /<mo>−<\/mo><mfrac><mrow><mrow data-grip="right\.1\.0"[^>]*><mn>3<\/mn>/);
+  assert.equal((block.match(/<mo>−<\/mo>/g) ?? []).length, 1);
+  const sumBlock = playMath(sum(frac(C(2), S), term), notation, 'right');
+  assert.equal((sumBlock.match(/<mo>−<\/mo>/g) ?? []).length, 1);
+  assert.doesNotMatch(playMath(frac(C(2), S), notation, 'right.0'), /<mo>−<\/mo>/);
+});

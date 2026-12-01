@@ -105,9 +105,12 @@ export function playMath(e, n, path, options = {}) {
                     return dot + part;
                 }).join('');
                 break;
-            case 'fraction':
-                output = frac(f, child(node.top, 0, unsigned), child(node.bottom, 1));
+            case 'fraction': {
+                const [negative] = splitSign(node.top);
+                output = (negative && !unsigned ? mo(f, '−') : '') +
+                    frac(f, child(node.top, 0, unsigned || negative), child(node.bottom, 1));
                 break;
+            }
             case 'power': {
                 const base = child(node.child, 0);
                 output = sup(f, node.child.kind === 's' || node.child.kind === 't' ? base : paren(f, base), mn(f, String(node.degree)));
