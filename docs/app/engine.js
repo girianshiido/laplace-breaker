@@ -92,6 +92,9 @@ export function extract(e) {
     throw Error('Aucun facteur constant à extraire dans ce bloc.');
 }
 function expand(e) {
+    if (e.kind === 'delayS' && e.child.kind === 'sum') {
+        return sum(...e.child.terms.map(term => delay('delayS', e.shift, term)));
+    }
     if (e.kind === 'product') {
         const index = e.terms.findIndex(t => t.kind === 'sum');
         if (index >= 0)
