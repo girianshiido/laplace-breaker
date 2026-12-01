@@ -1,3 +1,4 @@
+import { directions, trainingCount } from './training.js';
 import { loadMastery, validMode } from './mastery.js';
 import { apply, initialState, labels } from './engine.js';
 import { findLevel, levels } from './content.js';
@@ -5,7 +6,7 @@ import { defaultNotation } from './render.js';
 export const key = 'laplace-breaker-v1';
 export const fresh = () => ({ actions: [], cursor: 0, steps: [], errors: 0, hints: 0 });
 const defaults = () => ({
-    mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [], stars: {},
+    mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [], stars: {}, transforms: { direct: [], inverse: [] },
 });
 export function awardStars(save, id, session, mode) {
     const score = mode !== 'guided' && !session.hints && session.errors <= 1 ? 3
@@ -54,6 +55,12 @@ export function load() {
             throw Error();
         data.notation = { variable: stored.notation?.variable === 'p' ? 'p' : 's', causal: stored.notation?.causal !== false };
         data.mode = validMode(stored.mode);
+        for (const direction of directions) {
+            const results = stored.transforms?.[direction];
+            if (Array.isArray(results)) {
+                data.transforms[direction] = [...new Set(results.filter((index) => typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < trainingCount))];
+            }
+        }
         data.mastery = loadMastery(stored.mastery);
         data.sound = stored.sound === true;
         data.current = findLevel(stored.current)?.id ?? '';

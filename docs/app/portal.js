@@ -2,7 +2,7 @@ import { families } from './content.js';
 import { lessons } from './academy.js';
 import { errorLabels, masteryStatus, modeLabels, modeDescription, skillLabels } from './mastery.js';
 import { escape } from './render.js';
-export const sectionLabels = { campaign: 'Campagne', academy: 'Académie', lab: 'Laboratoire', mastery: 'Maîtrise' };
+export const sectionLabels = { transforms: 'Transformées', campaign: 'Campagne', academy: 'Académie', lab: 'Laboratoire', mastery: 'Maîtrise' };
 export const skills = Object.keys(skillLabels);
 export function sectionOf(hash) {
     return Object.hasOwn(sectionLabels, hash) ? hash : undefined;
