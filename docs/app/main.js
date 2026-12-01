@@ -1,3 +1,4 @@
+import { transformTraining, trainingCount, verifyTransform } from './training.js';
 import { containsDelay, spectralConstant, hasSpectralOffset } from './spectrum.js';
 import { startDecomposition } from './decomposition.js';
 import { mountWorkshop } from './workshop.js';
@@ -25,6 +26,8 @@ const loaded = load();
 const save = loaded.data;
 let level = findLevel(save.current);
 let section = 'campaign';
+let transformDirection = 'direct';
+let transformIndex = 0;
 let labSettings = { ...labDefaults, mode: save.mode, hints: save.mode !== 'expert' };
 let selected = [];
 let inspected;
@@ -141,7 +144,7 @@ function hero() {
     const n = notation();
     return `<section class="hero">
     <div><h1>Laplace Breaker</h1><p>Transforme une équation différentielle, isole l’inconnue et retrouve la solution en manipulant les expressions.</p>
-    <div class="hero-actions">${actionButton('level', previous ? 'Reprendre ' + (generated(target.id) ? 'l’exercice généré' : target.id) : 'Commencer ' + target.id, { value: target.id, className: 'primary' })}${actionButton('formula', 'Formulaire', { className: 'quiet' })}${actionButton('generate', 'Ouvrir le laboratoire')}</div></div>
+    <div class="hero-actions"><a class="training-entry" href="#transforms">Calculer des transformées</a>${actionButton('level', previous ? 'Reprendre ' + (generated(target.id) ? 'l’exercice généré' : target.id) : 'Commencer ' + target.id, { value: target.id, className: 'primary' })}${actionButton('formula', 'Formulaire', { className: 'quiet' })}${actionButton('generate', 'Ouvrir le laboratoire')}</div></div>
     <div class="hero-art" aria-hidden="true"><div class="math-strip">${math(L(E(q(-2))), n)}<span>=</span>${math(frac(C(1), poleFactor(q(-2))), n)}</div><canvas id="signal"></canvas></div>
     </section>
     ${worlds.map(campaign).join('')}`;
@@ -285,6 +288,7 @@ function arena(state) {
     const n = notation();
     return `<section class="workspace" aria-label="Équation à résoudre">
     <details class="problem" id="problem"${problemOpen ? ' open' : ''}><summary>Énoncé et conditions initiales</summary>
+      ${level.context ? `<p>${escape(level.context)}</p>` : ''}
       <p>${equationHTML(problem(level), n, 'time')} ${conditions(n)} <span class="small">sur t ≥ 0</span></p>
     </details>
     <div class="arena ${flash}"><div class="arena-scroll" tabindex="0" aria-label="Équation active. Faire défiler horizontalement si nécessaire.">
@@ -354,7 +358,8 @@ function render() {
         app.innerHTML = game();
     else {
         const content = section === 'academy' ? academy(save.mastery) : section === 'lab' ? laboratory(labSettings)
-            : section === 'mastery' ? progress(save.mastery) : hero();
+            : section === 'mastery' ? progress(save.mastery) : section === 'transforms'
+                ? transformTraining(transformDirection, transformIndex, save.transforms[transformDirection], notation()) : hero();
         app.innerHTML = nav(section) + content;
     }
     const next = app.querySelector('.arena-scroll');
@@ -382,14 +387,17 @@ window.addEventListener('resize', setPlots);
 function practiced(kind, node) {
     switch (kind) {
         case 'derive':
-        case 'substitute': return 'derivative';
-        case 'evaluate': return node?.kind === 'L' && isDerivative(node.child) ? 'derivative' : 'direct';
+        case 'evaluate':
+            if (node?.kind === 'L' && node.child.kind === 'derivative2')
+                return 'derivative2';
+            return kind === 'derive' || node?.kind === 'L' && isDerivative(node.child) ? 'derivative' : 'direct';
+        case 'substitute': return node?.kind === 'initialSlope' ? 'derivative2' : 'derivative';
         case 'split-at':
         case 'split-term':
         case 'linearity':
         case 'scalar': return 'linearity';
-        case 'identify':
-        case 'translate': return 'inverse';
+        case 'identify': return 'inverse';
+        case 'translate': return 'translation';
         case 'split':
         case 'split-written': return 'fractions';
         case 'validate': return level?.second ? 'order2' : 'order1';
@@ -816,7 +824,7 @@ function showHistory(writing = false) {
         return explain(step.action.kind, n, step.operand ? plain(step.operand, n) : '');
     };
     const problemText = `On résout l’équation sur t ≥ 0 avec ${conditionText()}.`;
-    open(title, `<p>${problemText}</p><div class="equation-readout">${equationHTML(problem(level), n, 'time')}</div>
+    open(title, `${level.context ? `<p>${escape(level.context)}</p>` : ''}<p>${problemText}</p><div class="equation-readout">${equationHTML(problem(level), n, 'time')}</div>
     ${snapshot.length ? `<ol class="history">${snapshot.map(step => `<li>
       <p>${escape(stepText(step))}</p>
       ${step.intermediate ? `<details${writing ? '' : ' open'}><summary>Avant réduction</summary><div class="equation-readout">${equationHTML(step.intermediate, n, step.state.domain)}</div></details>` : ''}
@@ -827,7 +835,7 @@ function showHistory(writing = false) {
         const equation = (e, d) => `\\[\n${equationTeX(e, n, d)}\n\\]`;
         const sentence = (s) => s.replaceAll('≥', 'au moins').replaceAll('−', '-').replaceAll('×', '*').replaceAll('_', '\\_');
         const introduction = `On résout sur $t\\geq0$ avec $y(0)=${level.initial}$${level.second ? ` et $y'(0)=${level.second.velocity}$` : ''}.`;
-        return [introduction, equation(problem(level), 'time'), ...snapshot.flatMap(step => [
+        return [...(level.context ? [sentence(level.context)] : []), introduction, equation(problem(level), 'time'), ...snapshot.flatMap(step => [
                 sentence(stepText(step)), ...(step.intermediate ? [equation(step.intermediate, step.state.domain)] : []),
                 ...(step.action.kind === 'validate' ? [] : [equation(step.state.equation, step.state.domain)]),
             ])].join('\n\n') + '\n';
@@ -931,7 +939,7 @@ function lesson(skill, round = save.mastery[skill]?.attempts ?? 0) {
     const example = `<details class="lesson-example"${guided ? ' open' : ''}><summary>Propriété et exemple</summary><p>${content.property}</p><div class="equation-readout">${work.example}</div></details>`;
     open(skillLabels[skill], `<p>${content.objective}</p>${example}<p>${work.prompt}</p>
     <div class="equation-readout" id="lesson-question">${work.question}</div>${curve}${split}${practice}
-    <form>${fields}${keys(work.fields.some(field => field.expression) ? [n.variable, 'Y', 'y0', '+', '−', '/', '(', ')', '²', '×'] : ['−', '/'])}
+    <form>${fields}${keys(work.fields.some(field => field.expression) ? [n.variable, 'Y', 'y0', ...(skill === 'derivative2' ? ['v0'] : []), '+', '−', '/', '(', ')', '²', '×'] : ['−', '/'])}
        <p class="lesson-result dialog-error" role="status"></p><button class="primary" type="submit">Vérifier</button>
        <button id="lesson-next" type="button" hidden>Autre exemple</button></form>`);
     bindMathKeys();
@@ -1214,6 +1222,23 @@ app.addEventListener('click', event => {
         case 'home':
             visit(undefined);
             break;
+        case 'transform-direction':
+            if (value !== 'direct' && value !== 'inverse')
+                break;
+            transformDirection = value;
+            transformIndex = Array.from({ length: trainingCount }, (_, index) => index)
+                .find(index => !save.transforms[value].includes(index)) ?? 0;
+            render();
+            break;
+        case 'transform-index': {
+            const index = Number(value);
+            if (Number.isInteger(index) && index >= 0 && index < trainingCount) {
+                transformIndex = index;
+                render();
+                app.querySelector('[name=answer]')?.focus({ preventScroll: true });
+            }
+            break;
+        }
         case 'level':
             visit(findLevel(value));
             break;
@@ -1289,6 +1314,23 @@ app.addEventListener('click', event => {
 });
 app.addEventListener('submit', event => {
     const form = event.target;
+    if (form.dataset.action === 'check-transform') {
+        event.preventDefault();
+        const input = String(new FormData(form).get('answer') ?? '');
+        try {
+            verifyTransform(transformDirection, transformIndex, input, notation());
+            const completed = save.transforms[transformDirection];
+            if (!completed.includes(transformIndex))
+                completed.push(transformIndex);
+            store();
+            render();
+            app.querySelector('.training-grid [role=status]')?.focus({ preventScroll: true });
+        }
+        catch (error) {
+            form.querySelector('[role=status]').textContent = error instanceof Error ? error.message : String(error);
+        }
+        return;
+    }
     if (form.dataset.action !== 'start-lab')
         return;
     event.preventDefault();

@@ -309,8 +309,8 @@ try {
   assert.equal(await page.locator('#update').isVisible(), true);
   await page.goto(url + '#campaign');
   await page.getByRole('heading', { name: 'Les oscillations', exact: true }).waitFor();
-  assert.equal(await page.locator('.campaign-section').count(), 5);
-  assert.equal(await page.locator('.boss-card').count(), 5);
+  assert.equal(await page.locator('.campaign-section').count(), 6);
+  assert.equal(await page.locator('.boss-card').count(), 6);
   assert.equal(await page.locator('[data-action="level"][data-value="FO04"].level-card .stars').getAttribute('aria-label'), '3 sur 3 étoiles');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(overflow <= 0, `La campagne déborde de ${overflow} px.`);
@@ -374,6 +374,29 @@ try {
     assert.deepEqual(savedAction, { kind: 'move', paths: ['left.1'] });
     await press('undo');
   }
+  await page.goto(url + '#campaign');
+  await page.getByRole('link', { name: 'Calculer des transformées' }).tap();
+  await page.getByRole('heading', { name: 'Calculer des transformées' }).waitFor();
+  assert.equal(await page.locator('.training-formulas li').count(), 7);
+  const answer = page.locator('.training-grid [name=answer]');
+  const check = () => page.locator('.training-grid form button[type=submit]').tap();
+  await answer.fill('1/s');
+  await check();
+  assert.match(await page.locator('.training-grid [role=status]').innerText(), /coefficient/);
+  await answer.fill('3/s');
+  await check();
+  await page.getByText('Expression vérifiée.', { exact: false }).waitFor();
+  await page.getByRole('button', { name: 'Transformée inverse', exact: true }).tap();
+  await page.locator('[data-action="transform-index"][data-value="4"]').tap();
+  await answer.fill('t*exp(-2t)');
+  await check();
+  await page.getByText('Expression vérifiée.', { exact: false }).waitFor();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  assert.match(await page.locator('[data-action="transform-index"][data-value="0"]').getAttribute('aria-label'), /vérifié/);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.goto(url + '#AP01');
+  await page.getByRole('heading', { name: 'Circuit RC sous rampe', exact: true }).waitFor();
+  assert.match(await page.locator('#problem p').first().innerText(), /condensateur/);
   assert.deepEqual(errors, []);
   console.log('FO04, FO07 et SO03, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
 } finally {

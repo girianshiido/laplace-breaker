@@ -1,3 +1,4 @@
+import { type TrainingProgress, directions, trainingCount } from './training.js';
 import { type Mode, type Mastery, loadMastery, validMode } from './mastery.js';
 import { type Domain, type Operation, type Action, type Step, apply, initialState, labels } from './engine.js';
 import { findLevel, levels, type Level } from './content.js';
@@ -7,11 +8,11 @@ import { defaultNotation, type Notation } from './render.js';
 export const key = 'laplace-breaker-v1';
 export interface Session { actions: Action[]; cursor: number; steps: Step[]; errors: number; hints: number }
 export interface Save {
-  mode: Mode; mastery: Mastery; notation: Notation; sound: boolean; current: string; sessions: Record<string, Session>; completed: string[]; stars: Partial<Record<string, number>>;
+  mode: Mode; mastery: Mastery; notation: Notation; sound: boolean; current: string; sessions: Record<string, Session>; completed: string[]; stars: Partial<Record<string, number>>; transforms: TrainingProgress;
 }
 export const fresh = (): Session => ({ actions: [], cursor: 0, steps: [], errors: 0, hints: 0 });
 const defaults = (): Save => ({
-  mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [], stars: {},
+  mode: 'autonomous', mastery: {}, notation: defaultNotation, sound: false, current: '', sessions: {}, completed: [], stars: {}, transforms: { direct: [], inverse: [] },
 });
 
 export function awardStars(save: Save, id: string, session: Session, mode: Mode) {
@@ -55,6 +56,13 @@ export function load(): { data: Save; recovered: boolean } {
     if (stored.version !== 1) throw Error();
     data.notation = { variable: stored.notation?.variable === 'p' ? 'p' : 's', causal: stored.notation?.causal !== false };
     data.mode = validMode(stored.mode);
+    for (const direction of directions) {
+      const results: unknown = stored.transforms?.[direction];
+      if (Array.isArray(results)) {
+        data.transforms[direction] = [...new Set(results.filter((index): index is number =>
+          typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < trainingCount))];
+      }
+    }
     data.mastery = loadMastery(stored.mastery);
     data.sound = stored.sound === true;
     data.current = findLevel(stored.current)?.id ?? '';
