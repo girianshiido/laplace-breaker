@@ -13,12 +13,12 @@ import { parseOperand } from './operand.js';
 
 export type Domain = 'time' | 'laplace' | 'inverse' | 'complete';
 export interface State { equation: Equation; domain: Domain; exclusions: RF[] }
-export type Local = 'linearity' | 'scalar' | 'evaluate' | 'substitute' | 'simplify' | 'expand' | 'factor' | 'split' | 'identify' | 'reorder' | 'move' | 'common' | 'factor-poles' | 'cancel-factor' | 'derive' | 'split-written';
+export type Local = 'linearity' | 'scalar' | 'evaluate' | 'substitute' | 'simplify' | 'expand' | 'factor' | 'split' | 'identify' | 'reorder' | 'move' | 'common' | 'factor-poles' | 'cancel-factor' | 'derive' | 'split-written' | 'transfer-factor' | 'split-term' | 'expand-clean';
 export type Global = 'add' | 'subtract' | 'multiply' | 'divide';
 export type Operation = Local | Global | 'direct' | 'inverse' | 'validate' | 'swap';
 export type Action =
   | { kind: 'direct' | 'inverse' | 'validate' | 'swap' }
-  | { kind: Local; paths: Path[]; values?: string[]; variable?: 's' | 'p' }
+  | { kind: Local; paths: Path[]; values?: string[]; variable?: 's' | 'p'; identification?: true }
   | { kind: Global; input: string; variable: 's' | 'p' }
   | { kind: Global; source: Path };
 export interface Step { action: Action; state: State; operand?: Expr; intermediate?: Equation }
@@ -33,6 +33,7 @@ export const labels: Record<Operation, string> = {
   add: 'Ajouter aux deux membres', subtract: 'Soustraire aux deux membres',
   multiply: 'Multiplier les deux membres', divide: 'Diviser les deux membres',
   derive: 'Construire la formule de dérivation', 'split-written': 'Construire les éléments simples',
+  'transfer-factor': 'Diviser par ce facteur', 'split-term': 'Séparer ce terme', 'expand-clean': 'Développer et calculer',
   validate: 'Vérifier la solution', swap: 'Échanger les membres',
   common: 'Mettre au même dénominateur', 'factor-poles': 'Factoriser le polynôme', 'cancel-factor': 'Simplifier par un facteur commun',
 };
@@ -177,10 +178,64 @@ function move(state: State, action: Extract<Action, { kind: Local }>): Step {
   if (parentOf(path) !== side || equation[side].kind !== 'sum' || isC(expr, 0)) {
     throw Error('Une transposition porte sur un terme entier d’un membre de l’équation.');
   }
-  const mirrored = global(state, { kind: 'subtract', source: path });
-  const result = replace(mirrored.state.equation, side, sum(...terms(equation[side]).filter((_, i) => i !== Number(path.split('.').at(-1)))));
-  proportional(affine(result[side]), affine(mirrored.state.equation[side]));
-  return { action, state: { ...state, equation: result }, operand: expr, intermediate: mirrored.state.equation };
+  const other = side === 'left' ? 'right' : 'left';
+  const intermediate = { ...equation, [side]: sum(equation[side], negative(expr)), [other]: sum(equation[other], negative(expr)) };
+  const result = { ...intermediate, [side]: sum(...terms(equation[side]).filter((_, i) => i !== Number(path.split('.').at(-1)))) };
+  if (serialize(result).length > 12000) throw Error('L’équation est trop longue.');
+  return { action, state: { ...state, equation: result }, operand: expr, intermediate };
+}
+
+function transferFactor(state: State, action: Extract<Action, { kind: Local }>): Step {
+  if (state.domain !== 'laplace' || action.paths.length !== 1) throw Error('La division par un facteur se fait dans le domaine de Laplace.');
+  const path = action.paths[0];
+  const side = sideOf(path);
+  const other = side === 'left' ? 'right' : 'left';
+  const parent = parentOf(path);
+  const summed = parent && parentOf(parent) === side && state.equation[side].kind === 'sum';
+  if (!parent || parent !== side && !summed) throw Error('Sélectionne un facteur d’un membre ou de l’un de ses termes.');
+  const source = at(state.equation, parent);
+  if (source.kind !== 'product') throw Error('Le bloc sélectionné doit être un facteur.');
+  const operand = at(state.equation, path);
+  const value = alone(operand);
+  if (isZero(value.n)) throw Error('On ne peut pas diviser par un facteur nul.');
+  const intermediate = { left: frac(state.equation.left, operand), right: frac(state.equation.right, operand) };
+  const index = Number(path.split('.').at(-1));
+  const simplified = product(...source.terms.filter((_, i) => i !== index));
+  let member = simplified;
+  if (summed) {
+    const termIndex = Number(parent.split('.').at(-1));
+    member = sum(...terms(state.equation[side]).map((term, i) => i === termIndex ? simplified : frac(term, operand)));
+  }
+  const result = { ...intermediate, [side]: member, [other]: intermediate[other] };
+  if (serialize(result).length > 12000) throw Error('L’équation est trop longue.');
+  return { action, operand, intermediate, state: { ...state, equation: result, exclusions: [...state.exclusions, value] } };
+}
+
+function splitTerm(state: State, action: Extract<Action, { kind: Local }>): Step {
+  const path = action.paths[0];
+  const parent = path && parentOf(path);
+  const outer = parent && parentOf(parent);
+  if (state.domain !== 'laplace' || action.paths.length !== 1 || !parent || !outer) throw Error('Sélectionne un terme dans une transformée de somme.');
+  const transform = at(state.equation, outer);
+  if (transform.kind !== 'L' || transform.child.kind !== 'sum') throw Error('Sélectionne un terme dans une transformée de somme.');
+  const chosen = Number(path.split('.').at(-1));
+  const picked = transform.child.terms[chosen];
+  if (!picked) throw Error('Ce terme n’est plus disponible.');
+  const [minus, body] = splitSign(picked);
+  const rest = sum(...transform.child.terms.filter((_, i) => i !== chosen));
+  const remaining = L(rest);
+  const piece = minus ? negative(L(body)) : L(body);
+  const equation = replace(state.equation, outer, chosen ? sum(remaining, piece) : sum(piece, remaining));
+  if (serialize(equation).length > 12000) throw Error('L’équation est trop longue.');
+  return { action, state: { ...state, equation } };
+}
+
+function numericProduct(e: Expr): Expr {
+  if (e.kind === 'sum') return sum(...e.terms.map(numericProduct));
+  if (e.kind === 'fraction') return frac(numericProduct(e.top), e.bottom);
+  if (e.kind !== 'product') return e;
+  const coefficient = e.terms.reduce((value, term) => term.kind === 'q' ? times(value, term.value) : value, one);
+  return coefficient.n ? product(C(coefficient), ...e.terms.filter(term => term.kind !== 'q')) : C(0);
 }
 
 export function oracle(level: Level, e: Expr) {
@@ -226,6 +281,8 @@ export function apply(level: Level, state: State, action: Action): Step {
     return global(state, action);
   }
   if (action.kind === 'move') return move(state, action);
+  if (action.kind === 'split-term') return splitTerm(state, action);
+  if (action.kind === 'transfer-factor') return transferFactor(state, action);
   const { path, value, selection } = localTarget(state, action.paths);
   if (selection.length && action.kind !== 'factor') throw Error('Sélectionne un bloc unique pour cette opération.');
   const insideInverse = path.split('.').slice(0, -1).some((_, i, parts) => at(equation, parts.slice(0, i + 1).join('.') as Path).kind === 'I');
@@ -254,6 +311,7 @@ export function apply(level: Level, state: State, action: Action): Step {
       break;
     }
     case 'expand': next = expand(value); break;
+    case 'expand-clean': next = numericProduct(expand(value)); break;
     case 'common': next = commonDenominator(value); break;
     case 'factor-poles': next = factorPoles(value, level); break;
     case 'cancel-factor': next = cancelFactor(value); break;

@@ -14,7 +14,10 @@ try {
   const action = (name, value) =>
     page.locator(`#app [data-action="${name}"]${value ? `[data-value="${value}"]` : ''}`);
   const press = async (name, value) => action(name, value).first().tap();
-  const pick = (path, within = '.arena-scroll') => page.locator(`${within} [data-action="pick"][data-value="${path}"]`).tap();
+  const pick = (path, within = '.arena-scroll') => {
+    const target = page.locator(`${within} [data-action="pick"][data-value="${path}"]`);
+    return within === '.arena-scroll' ? target.tap({ position: { x: 2, y: 8 } }) : target.tap();
+  };
   const local = async (rule, path, within) => {
     await pick(path, within);
     await page.locator(`.context > .context-buttons [data-value="${rule}"]`).tap();
@@ -25,6 +28,27 @@ try {
     await page.locator('dialog [name=operand]').fill(input);
     await submit();
   };
+
+  const touch = engine === chromium ? await context.newCDPSession(page) : undefined;
+  async function gesture(locator, target, hold = false) {
+    await locator.scrollIntoViewIfNeeded();
+    const box = await locator.boundingBox();
+    assert.ok(box);
+    const start = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    const finish = target(start);
+    if (touch) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1 }] });
+      if (hold) await new Promise(resolve => setTimeout(resolve, 390));
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finish, id: 1 }] });
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      if (hold) await new Promise(resolve => setTimeout(resolve, 390));
+      await page.mouse.move(finish.x, finish.y, { steps: 8 });
+      await page.mouse.up();
+    }
+  }
 
   async function isolateY() {
     await press('direct');
@@ -38,13 +62,17 @@ try {
     await local('substitute', 'left.1.1', '.children');
     await global('add', '1');
     await local('simplify', 'left', '.side-controls');
-    await global('divide', 's+2');
-    await local('simplify', 'left');
+    const equal = await page.locator('.arena .equal').boundingBox();
+    assert.ok(equal);
+    await gesture(page.locator('.arena [data-grip="left.0"]'), p => ({ x: Math.round(equal.x + equal.width + 26), y: p.y }), true);
+    assert.match(await page.locator('.arena .side').first().textContent(), /Y/);
+    assert.match(await page.locator('.feedback').textContent(), /On divise/);
     await local('simplify', 'right');
   }
 
   await isolateY();
   await local('split', 'right');
+  await page.locator('dialog [data-work=alternative]').tap();
   await page.locator('dialog [name=a]').fill('2');
   await page.locator('dialog [name=b]').fill('1');
   await submit();
@@ -80,6 +108,7 @@ try {
   await isolateY();
   await local('factor-poles', 'right');
   await local('split', 'right');
+  await page.locator('dialog [data-work=alternative]').tap();
   await page.locator('dialog [name=a]').fill('1');
   await page.locator('dialog [name=b]').fill('1');
   await submit();
@@ -110,6 +139,35 @@ try {
   await submit();
   assert.match(await page.locator('dialog .lesson-result').innerText(), /Exact/);
   await page.getByRole('button', { name: 'Fermer' }).tap();
+  await press('lesson', 'fractions');
+  await page.locator('#example-decomposition').tap();
+  const work = command => page.locator(`[data-work="${command}"]`).tap();
+  const piece = path => page.locator(`.workshop-fraction [data-work-piece="${path}"]`).tap();
+  await piece('right.0');
+  await piece('right.1');
+  assert.equal(await page.locator('.workshop-hit[aria-pressed=true]').count(), 2);
+  await work('join');
+  await piece('right.0.0');
+  await work('expand');
+  await piece('right.0.2');
+  await work('expand');
+  await piece('right.0.0');
+  await piece('right.0.2');
+  await work('factor');
+  await work('identify');
+  const row = (n, term) => page.locator(`[data-system-row="${n}"] button[data-value="${term}"]`).tap();
+  assert.match(await page.locator('[data-system-row="0"]').textContent(), /a\+b=2/);
+  assert.match(await page.locator('[data-system-row="1"]').textContent(), /2a\+b=3/);
+  await row(0, 'left.1'); await work('system-move');
+  await row(0, 'left.0'); await work('system-substitute-0');
+  await row(1, 'left.0'); await work('system-expand');
+  await row(1, 'left.1'); await row(1, 'left.2'); await work('system-merge');
+  await row(1, 'left.0'); await work('system-move');
+  await row(1, 'left.0'); await work('system-divide');
+  await row(1, 'left.0'); await work('system-substitute-1');
+  await work('complete');
+  assert.match(await page.locator('dialog').textContent(), /a = 1 et b = 1/);
+  await page.getByRole('button', { name: 'Fermer' }).tap();
   await page.getByRole('link', { name: 'Maîtrise' }).tap();
   await page.getByRole('heading', { name: 'Maîtrise', exact: true }).waitFor();
   assert.match(await page.locator('.skill-card').filter({ hasText: 'Transformée directe' }).innerText(), /Erreurs rencontrées/);
@@ -128,8 +186,18 @@ try {
   assert.equal(await page.locator('.game').getAttribute('data-domain'), 'laplace');
   assert.equal(new URL(page.url()).hash, generatedID);
 
+  await page.goto(url + '#FO03');
+  await press('direct');
+  const block = page.locator('.arena [data-grip="left"]');
+  const bound = await block.boundingBox();
+  assert.ok(bound);
+  await gesture(page.locator('.arena [data-grip="left.0.0"]'), p => ({ x: Math.round(bound.x + bound.width + 12), y: p.y }));
+  assert.match(await page.locator('.feedback').textContent(), /sépare le terme/);
+  await gesture(page.locator('.arena [data-grip="left.0.0.0"]'), p => ({ x: 4, y: p.y }));
+  assert.match(await page.locator('.feedback').textContent(), /on sort le coefficient/);
   await page.goto(url + '#FO01');
-  await page.locator('#settings').tap();
+  await page.getByRole('heading', { name: 'Retour au calme', exact: true }).waitFor();
+  await page.locator('#settings').press('Enter');
   await page.locator('#playmode').selectOption('expert');
   await page.getByRole('button', { name: 'Fermer' }).tap();
   assert.equal(await action('hint').count(), 0);

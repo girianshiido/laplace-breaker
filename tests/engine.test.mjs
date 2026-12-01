@@ -309,3 +309,72 @@ test('Académie et maîtrise · vérification des réponses, erreurs et reprise'
   assert.deepEqual(loadMastery(JSON.parse(JSON.stringify(data))), data);
   assert.equal(masteryStatus(data.inverse), 'Autonomie régulière');
 });
+
+test('Glisser un facteur applique une division explicite aux deux membres', () => {
+  const level = findLevel('FO04');
+  const state = { domain: 'laplace', equation: { left: parseOperand('(s+2)Y', 's'), right: C(3) }, exclusions: [] };
+  const moved = apply(level, state, operations('transfer-factor', 'left.0'));
+  assert.deepEqual(moved.state.equation.left, Y);
+  assert.deepEqual(moved.state.equation.right, parseOperand('3/(s+2)', 's'));
+  assert.equal(moved.intermediate.left.kind, 'fraction');
+  assert.equal(moved.state.exclusions.length, 1);
+  assert.throws(() => apply(level, state, operations('transfer-factor', 'left.1')), /indépendante/);
+  const pending = { ...state, equation: { ...state.equation, left: product(C(-2), { kind: 'L', child: { kind: 'y' } }) } };
+  const carried = apply(level, pending, operations('transfer-factor', 'left.0'));
+  assert.equal(carried.state.equation.left.kind, 'L');
+  assert.deepEqual(carried.state.equation.right, parseOperand('3/-2', 's'));
+});
+
+test('Atelier a et b · mise au même dénominateur, développement, identification, substitution', async () => {
+  const { startDecomposition, rewriteDecomposition, powersReady } = await import('../docs/app/decomposition.js');
+  const { transformForMethod, factorAction, verifySystem } = await import('../docs/app/equation-breaker/engine.js');
+  const level = { id: '', a: 1, b: 2, forcing: { kind: 'exp', scale: 1, rate: -1 }, initial: 0 };
+  let atWork = startDecomposition(parseOperand('(2s+3)/((s+1)*(s+2))', 's'), level);
+  assert.throws(() => powersReady(atWork), /même dénominateur/);
+  atWork = rewriteDecomposition(atWork, 'join', ['right.0', 'right.1']);
+  assert.throws(() => powersReady(atWork), /Développe/);
+  atWork = rewriteDecomposition(atWork, 'expand', ['right.0.0']);
+  atWork = rewriteDecomposition(atWork, 'expand', ['right.0.2']);
+  assert.throws(() => powersReady(atWork), /factorise/);
+  atWork = rewriteDecomposition(atWork, 'factor', ['right.0.0', 'right.0.2']);
+  assert.match(equationTeX(atWork.equation, { variable: 's', causal: false }, 'laplace'), /a\+b/);
+  const initial = powersReady(atWork);
+  assert.deepEqual(initial.map(row => [...row.coefficients, row.right].map(str)), [['1','1','2'], ['2','1','3']]);
+  let rows = initial;
+  const applyAction = a => rows = transformForMethod(rows, a, 'substitution');
+  applyAction({ kind: 'written-move', row: 0, side: 'left', term: 1, merge: true });
+  applyAction({ kind: 'substitute', row: 0, variable: 0, numeric: true });
+  applyAction({ kind: 'expand', row: 1, side: 'left', term: 0 });
+  applyAction({ kind: 'merge', row: 1, side: 'left', terms: [1, 2] });
+  applyAction({ kind: 'written-move', row: 1, side: 'left', term: 0, merge: true });
+  applyAction(factorAction(1, rows[1], 'left', 1, 'coefficient', 0));
+  applyAction({ kind: 'substitute', row: 1, variable: 1, numeric: true });
+  assert.deepEqual(verifySystem(rows, initial).values.map(str), ['1','1']);
+});
+
+test('Parcours 2y′ + 3y = 5 · tirer un terme, extraire, développer 2(sY−7), transposer', () => {
+  const level = { id: '', a: 2, b: 3, forcing: 5, initial: 7 };
+  let state = initialState(level);
+  const run = action => state = apply(level, state, action).state;
+  run({ kind: 'direct' });
+  run(operations('split-term', 'left.0.0'));
+  assert.equal(at(state.equation, 'left.0').kind, 'L');
+  assert.equal(at(state.equation, 'left.1').kind, 'L');
+  run(operations('scalar', 'left.0'));
+  const early = apply(level, state, operations('transfer-factor', 'left.0.0'));
+  assert.equal(at(early.state.equation, 'left.0').kind, 'L');
+  assert.equal(at(early.state.equation, 'left.1').kind, 'fraction');
+  run(operations('scalar', 'left.1'));
+  run(operations('evaluate', 'right'));
+  run(operations('evaluate', 'left.0.1'));
+  run(operations('evaluate', 'left.1.1'));
+  const initialPath = nodes(state.equation.left, 'left').find(([, e]) => e.kind === 'initial')[0];
+  run(operations('substitute', initialPath));
+  run(operations('expand-clean', 'left.0'));
+  assert.deepEqual(at(state.equation, 'left.1'), C(-14));
+  run(operations('move', 'left.1'));
+  run({ kind: 'factor', paths: ['left.0', 'left.1'] });
+  run(operations('transfer-factor', 'left.0'));
+  assert.deepEqual(state.equation.left, Y);
+  assert.deepEqual(state.equation.right, parseOperand('(5/s+14)/(2s+3)', 's'));
+});

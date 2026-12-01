@@ -1,17 +1,20 @@
+import { startDecomposition } from './decomposition.js';
+import { mountWorkshop } from './workshop.js';
+import { bindDrag, type Grip } from './drag.js';
 import { challengeFor, lessons } from './academy.js';
 import { type Skill, modeLabels, modeDescription, record, skillLabels, validMode } from './mastery.js';
 import { type LabSettings, labDefaults, labID, readLabID, resolveLab } from './lab.js';
 import { type Section, academy, laboratory, nav, progress, sectionOf } from './portal.js';
 import { q } from './exact.js';
 import {
-  type Expr, type Path, type Equation, C, S, T, Y, y, E, L, derivative, initial, pow,
+  type Expr, type Path, type Equation, C, S, T, Y, y, negative, E, L, derivative, initial, pow,
   affine, independent, at, parentOf, sideOf, children, contains, frac, isC, poleFactor,
   product, splitSign, sum, terms,
 } from './expression.js';
 import { type Level, type Family, levels, problem, families, generatedLevel, findLevel } from './content.js';
 import { type Action, type Domain, type Operation, type Local, type Global, type State, type Step, labels, apply, oracle, fractionForWorkshop, inverseModel } from './engine.js';
 import { type Session, load, remember, stateOf, fresh, persist } from './save.js';
-import { type Notation, math, tex, escape, equationHTML, equationTeX, yLabel, ILabel, initialHTML, explain, functionLabel, workshopHTML } from './render.js';
+import { type Notation, math, tex, escape, playMath, equationHTML, equationTeX, yLabel, ILabel, initialHTML, explain, functionLabel, workshopHTML } from './render.js';
 import { drawPlot } from './plot.js';
 import { expressionForTime } from './time.js';
 import { initPwa } from './pwa.js';
@@ -27,7 +30,6 @@ let section: Section = 'campaign';
 let labSettings: LabSettings = { ...labDefaults, mode: save.mode, hints: save.mode !== 'expert' };
 let selected: Path[] = [];
 let inspected: Path | undefined;
-let multi = false;
 let armed: Local | undefined;
 let suggested: Path | undefined;
 let hintDepth = 0;
@@ -93,7 +95,6 @@ dialog.addEventListener('click', event => { if (event.target === dialog) dialog.
 function resetUi() {
   selected = [];
   inspected = undefined;
-  multi = false;
   armed = undefined;
   suggested = undefined;
   hintDepth = 0;
@@ -150,9 +151,9 @@ function hero() {
     <div class="levels">${levels.map(item => actionButton('level', `<span class="card-top"><span>${item.id}</span><span class="card-state small">${save.completed.includes(item.id) ? '✓ Résolu' : save.sessions[item.id]?.cursor ? 'En cours' : ''}</span></span><span class="card-title">${item.title}</span><span>${equationHTML(problem(item), n, 'time')}</span>`, { value: item.id, className: 'level-card' })).join('')}</div></section>`;
 }
 
-function token(e: Expr, path: Path, positive: Expr, causal = false) {
+function token(e: Expr, path: Path, unsigned = false, causal = false) {
   const active = selected.includes(path);
-  return `<button type="button" class="math-token${active ? ' selected' : ''}${suggested === path ? ' hint-target' : ''}" data-action="pick" data-value="${path}" aria-pressed="${active}" aria-label="${escape(tex(e, notation()).replaceAll('\\left', '').replaceAll('\\right', ''))}">${math(positive, notation(), causal)}</button>`;
+  return `<button type="button" class="math-token${active ? ' selected' : ''}${suggested === path ? ' hint-target' : ''}" data-action="pick" data-value="${path}" aria-pressed="${active}" aria-label="${escape(tex(e, notation()).replaceAll('\\left', '').replaceAll('\\right', ''))}">${playMath(e, notation(), path, { selected, unsigned, causal })}</button>`;
 }
 function side(eq: Equation, sideName: keyof Equation, domain: Domain) {
   const expr = eq[sideName];
@@ -160,12 +161,13 @@ function side(eq: Equation, sideName: keyof Equation, domain: Domain) {
     return `<span class="math-token">${yLabel(notation(), domain)}</span>`;
   }
   if (sideName === 'right' && domain === 'inverse' && !contains(expr, 'I')) {
-    return token(expr, sideName, expr, true);
+    return token(expr, sideName, false, true);
   }
   return terms(expr).map((term, i) => {
-    const [negative, positive] = splitSign(term);
-    const sign = negative ? '−' : i ? '+' : '';
-    return `${sign ? `<span class="operator-sign" aria-hidden="true">${sign}</span>` : ''}${token(term, expr.kind === 'sum' ? `${sideName}.${i}` : sideName, positive, domain === 'inverse' && !contains(term, 'I'))}`;
+    const [minus] = splitSign(term);
+    const sign = minus ? '−' : i ? '+' : '';
+    const path: Path = expr.kind === 'sum' ? `${sideName}.${i}` : sideName;
+    return `${sign && !minus ? `<span class="operator-sign" aria-hidden="true">${sign}</span>` : ''}${token(term, path, false, domain === 'inverse' && !contains(term, 'I'))}`;
   }).join('');
 }
 function choices(state: State): Local[] {
@@ -196,7 +198,16 @@ function choices(state: State): Local[] {
       else if (algebraic && contains(x, 'power') && !contains(x, 'Y')) list.push('factor-poles');
     } else if (x.kind === 'product' && x.terms.some(term => term.kind === 'sum')) list.push('expand');
   }
-  if (state.domain === 'laplace' && parentOf(path) === sideOf(path) && state.equation[sideOf(path)].kind === 'sum') list.push('move');
+  if (state.domain === 'laplace') {
+    if (scalarOwner(state.equation, path)) list.push('scalar');
+    const parent = parentOf(path);
+    if (parent === sideOf(path) && state.equation[parent].kind === 'sum') list.push('move');
+    if (parent && at(state.equation, parent).kind === 'product') {
+      try { apply(level!, state, { kind: 'transfer-factor', paths: [path] }); list.push('transfer-factor'); } catch { /* Facteur indisponible. */ }
+    }
+    const outer = parent && parentOf(parent);
+    if (outer && at(state.equation, outer).kind === 'L' && at(state.equation, parent!).kind === 'sum') list.push('split-term');
+  }
   return list;
 }
 function context(state: State) {
@@ -230,8 +241,7 @@ function arena(state: State) {
     ${!resolved ? `<div class="side-controls">
       ${actionButton('pick', 'Membre gauche', { value: 'left', className: selected.includes('left') ? 'tool selected' : 'tool' })}
       ${actionButton('pick', 'Membre droit', { value: 'right', className: selected.includes('right') ? 'tool selected' : 'tool' })}
-      ${actionButton('multi', multi ? '✓ Sélection multiple' : 'Sélection multiple', { className: multi ? 'tool selected' : 'tool', disabled: domain !== 'laplace' })}
-    </div>` : ''}</div>
+    </div><p class="drag-caption" role="status"></p>` : ''}</div>
     <div class="utility">
     ${actionButton('undo', 'Annuler', { disabled: !session().cursor })}
     ${actionButton('redo', 'Rétablir', { disabled: session().cursor === session().actions.length })}
@@ -316,12 +326,12 @@ function practiced(kind: Operation, node?: Expr): Skill | undefined {
   switch (kind) {
     case 'derive': case 'substitute': return 'derivative';
     case 'evaluate': return node?.kind === 'L' && node.child.kind === 'derivative' ? 'derivative' : 'direct';
-    case 'linearity': case 'scalar': return 'linearity';
+    case 'split-term': case 'linearity': case 'scalar': return 'linearity';
     case 'identify': return 'inverse';
     case 'split': case 'split-written': return 'fractions';
     case 'validate': return 'order1';
     case 'add': case 'subtract': case 'multiply': case 'divide': case 'move': case 'swap':
-    case 'factor': case 'factor-poles': case 'common': case 'cancel-factor': case 'simplify': case 'expand': return 'algebra';
+    case 'transfer-factor': case 'factor': case 'factor-poles': case 'common': case 'cancel-factor': case 'simplify': case 'expand': case 'expand-clean': return 'algebra';
   }
 }
 function report(error: unknown, modal = false, skill?: Skill) {
@@ -349,7 +359,7 @@ function perform(action: Action, modal = false) {
     const op = action.kind;
     if (step.state.domain === 'complete' && !save.completed.includes(level!.id)) save.completed.push(level!.id);
     const animation: Partial<Record<Operation, string>> = {
-      direct: 'domain', inverse: 'domain', add: 'mirror', subtract: 'mirror', move: 'mirror', multiply: 'scale', divide: 'scale', factor: 'factor',
+      direct: 'domain', inverse: 'domain', add: 'mirror', subtract: 'mirror', move: 'mirror', multiply: 'scale', divide: 'scale', 'transfer-factor': 'scale', factor: 'factor',
     };
     flash = 'flash-' + (animation[op] ?? 'local');
     mood = 'success';
@@ -374,14 +384,56 @@ function pick(path: Path) {
     useRule(rule);
     return;
   }
-  if (multi && selected.length && parentOf(selected[0]) === parentOf(path) && parentOf(path)) {
+  const parent = parentOf(path);
+  if (selected.length && parent && parentOf(selected[0]) === parent && at(current().equation, parent).kind === 'sum') {
     selected = selected.includes(path) ? selected.filter(value => value !== path) : [...selected, path];
   } else {
-    selected = !multi && selected[0] === path && selected.length === 1 ? [] : [path];
+    selected = selected[0] === path && selected.length === 1 ? [] : [path];
   }
   inspected = selected.includes(path) ? path : selected.at(-1);
   render();
 }
+
+function scalarOwner(equation: Equation, path: Path): Path | undefined {
+  const parent = parentOf(path);
+  const transform = parent && parentOf(parent);
+  if (!parent || !transform || !path.endsWith('.0')) return undefined;
+  if (at(equation, path).kind !== 'q' || at(equation, parent).kind !== 'product') return undefined;
+  return at(equation, transform).kind === 'L' ? transform : undefined;
+}
+
+function gesture(paths: Path[]): Grip<Action> {
+  const grip: Grip<Action> = { path: paths[0] };
+  if (!level || armed) return grip;
+  const state = current();
+  const eq = state.equation;
+  const n = notation();
+  for (const path of paths) {
+    const node = at(eq, path);
+    const parent = parentOf(path);
+    const transform = parent && parentOf(parent);
+    const owner = state.domain === 'laplace' && scalarOwner(eq, path);
+    if (owner) {
+      return { path, plan: { action: { kind: 'scalar', paths: [owner] }, kind: 'extract',
+        block: owner, caption: 'Glisse le coefficient hors de la transformée.', open: math(node, n) } };
+    }
+    if (state.domain !== 'laplace' || !parent) continue;
+    if (transform && at(eq, transform).kind === 'L' && at(eq, parent).kind === 'sum') {
+      return { path: grip.path, plan: { action: { kind: 'split-term', paths: [path] }, kind: 'extract', block: transform,
+        caption: 'Tire le terme hors de la somme pour scinder la transformée.', open: math(node, n) } };
+    }
+    const operation = at(eq, parent).kind === 'product' ? 'transfer-factor'
+      : parent === sideOf(path) && eq[parent].kind === 'sum' ? 'move' : undefined;
+    if (!operation) continue;
+    const action: Action = { kind: operation, paths: [path] };
+    try { apply(level, state, action); } catch { continue; }
+    return { path: operation === 'transfer-factor' ? path : grip.path, plan: { action, kind: 'cross', block: path,
+      open: math(node, n), crossed: operation === 'move' ? math(negative(node), n) : math(frac(C(1), node), n),
+      caption: operation === 'move' ? 'Dépose le terme de l’autre côté du signe égal.' : 'Dépose le facteur dans l’autre membre pour diviser.' } };
+  }
+  return grip;
+}
+bindDrag(app, gesture, pick, perform);
 
 function bindMathKeys(fieldQuery = '.math-field') {
   let focused = body.querySelector<HTMLInputElement>(fieldQuery);
@@ -401,8 +453,9 @@ function keys(values: string[]) {
 function useRule(rule: Local) {
   if (armed === rule && !selected.length) { armed = undefined; render(); return; }
   if (!selected.length) { armed = rule; render(); return; }
-  const paths = [...selected];
   const state = current();
+  const owner = rule === 'scalar' && selected.length === 1 ? scalarOwner(state.equation, selected[0]) : undefined;
+  const paths = owner ? [owner] : [...selected];
   const node = at(state.equation, paths[0]);
   const n = notation();
   try {
@@ -423,22 +476,11 @@ function useRule(rule: Local) {
       return;
     }
     if (rule === 'split' && paths.length === 1) {
-      const workshop = fractionForWorkshop(node, level!);
-      const fields = workshop.factors.map((_, index) => {
-        const name = String.fromCharCode(65 + index);
-        return `<label class="field">${name} <input class="math-field" name="${name.toLowerCase()}" maxlength="40" autocomplete="off" placeholder="Entier ou fraction" required></label>`;
-      });
-      open(labels.split, `<p>Saisis les coefficients exacts de la décomposition. Un terme absent a pour coefficient 0.</p>
-        <div class="equation-readout">${workshopHTML(node, workshop.factors, n)}</div>
-        <form id="workshop">${fields.join('')}
-        ${keys(['−', '/'])}<details><summary>Méthode d’identification</summary><p>Mets le membre droit au même dénominateur, puis compare les numérateurs. Si un facteur est répété, compare aussi les coefficients des puissances restantes.</p></details>
-        <p class="dialog-error" role="alert"></p><button class="primary" type="submit">Appliquer les coefficients</button></form>`);
-      bindMathKeys();
-      body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
-        event.preventDefault();
-        const data = new FormData(event.currentTarget as HTMLFormElement);
-        perform({ kind: rule, paths, values: [...data.values()].map(String) }, true);
-      };
+      const initial = startDecomposition(node, level!);
+      open('Décomposition en éléments simples', '<div id="decomposition"></div>');
+      mountWorkshop({ root: body.querySelector('#decomposition')!, dialog, notation: n, initial,
+        alternative: () => coefficientEntry(node, paths),
+        onFinish: values => perform({ kind: 'split', paths, values, identification: true }, true) });
       return;
     }
     if (rule === 'identify' && paths.length === 1 && node.kind === 'I' && !isC(node.child, 0)) {
@@ -456,8 +498,42 @@ function useRule(rule: Local) {
       };
       return;
     }
-    perform({ kind: rule, paths });
+    perform({ kind: rule === 'expand' ? 'expand-clean' : rule, paths });
   } catch (error) { report(error, false, practiced(rule, node)); }
+}
+
+function coefficientEntry(node: Expr, paths: Path[]) {
+  const n = notation();
+      const workshop = fractionForWorkshop(node, level!);
+      const fields = workshop.factors.map((_, index) => {
+        const name = String.fromCharCode(65 + index);
+        return `<label class="field">${name} <input class="math-field" name="${name.toLowerCase()}" maxlength="40" autocomplete="off" placeholder="Entier ou fraction" required></label>`;
+      });
+      open(labels.split, `<p>Saisis les coefficients exacts de la décomposition. Un terme absent a pour coefficient 0.</p>
+        <div class="equation-readout">${workshopHTML(node, workshop.factors, n)}</div>
+        <form id="workshop">${fields.join('')}
+        ${keys(['−', '/'])}<details><summary>Méthode d’identification</summary><p>Mets le membre droit au même dénominateur, puis compare les numérateurs. Si un facteur est répété, compare aussi les coefficients des puissances restantes.</p></details>
+        <p class="dialog-error" role="alert"></p><button class="primary" type="submit">Appliquer les coefficients</button></form>`);
+      bindMathKeys();
+      body.querySelector<HTMLFormElement>('form')!.onsubmit = event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget as HTMLFormElement);
+        perform({ kind: 'split', paths, values: [...data.values()].map(String) }, true);
+      };
+}
+
+function exampleDecomposition() {
+  const initial = startDecomposition(frac(sum(product(C(2), S), C(3)), product(poleFactor(q(-1)), poleFactor(q(-2)))),
+    { id: '', title: '', description: '', a: 1, b: 2, forcing: { kind: 'exp', scale: 1, rate: -1 }, initial: 0 });
+  open('Atelier d’identification', '<div id="decomposition"></div>');
+  mountWorkshop({ root: body.querySelector('#decomposition')!, dialog, notation: notation(), initial, onFinish: values => {
+    record(save.mastery, 'fractions', null, false);
+    store();
+    render();
+    open('Décomposition vérifiée', `<p>${values.map((value, i) => '<strong>' + 'abc'[i] + ' = ' + escape(value) + '</strong>').join(' et ')}</p>
+      <button type="button" class="primary" id="return-to-lesson">Retour à la leçon</button>`);
+    body.querySelector<HTMLButtonElement>('#return-to-lesson')!.onclick = () => lesson('fractions');
+  } });
 }
 
 function useGlobal(op: Global) {
@@ -551,7 +627,7 @@ function showHistory(writing = false) {
     if (step.action.kind === 'substitute') return `On remplace y(0) par ${level!.initial} dans l’expression choisie.`;
     if (step.action.kind === 'split' && 'values' in step.action && step.action.values) {
       const entries = step.action.values.map((value, i) => `${String.fromCharCode(65 + i)} = ${value.trim()}`);
-      return 'On identifie les coefficients de la décomposition. ' + entries.join(', ') + '.';
+      return (step.action.identification ? 'On met au même dénominateur, puis on résout le système d’identification par substitution. ' : 'On identifie les coefficients de la décomposition. ') + entries.join(', ') + '.';
     }
     return explain(step.action.kind, n, step.operand ? plain(step.operand, n) : '');
   };
@@ -650,10 +726,11 @@ function lesson(skill: Skill, round = save.mastery[skill]?.attempts ?? 0) {
     <input class="math-field" name="${field.name}" maxlength="${field.expression ? 100 : 40}" autocomplete="off" spellcheck="false" required></label>`).join('');
   const curve = work.curve ? `<div class="lesson-controls"><button type="button" data-curve="positive" aria-pressed="true">Demi-axe positif</button>
     <button type="button" data-curve="causal" aria-pressed="false">Prolongement par zéro</button></div><canvas class="lesson-chart" role="img" aria-label="Courbe sur le demi-axe positif"></canvas>` : '';
+  const practice = skill === 'fractions' ? '<button type="button" id="example-decomposition">Ouvrir l’atelier d’identification</button>' : '';
   const split = work.split ? '<button type="button" id="lesson-split">Scinder la transformée</button>' : '';
   const example = `<details class="lesson-example"${guided ? ' open' : ''}><summary>Propriété et exemple</summary><p>${content.property}</p><div class="equation-readout">${work.example}</div></details>`;
   open(skillLabels[skill], `<p>${content.objective}</p>${example}<p>${work.prompt}</p>
-    <div class="equation-readout" id="lesson-question">${work.question}</div>${curve}${split}
+    <div class="equation-readout" id="lesson-question">${work.question}</div>${curve}${split}${practice}
     <form>${fields}${keys(work.fields.some(field => field.expression) ? [n.variable, 'Y', 'y0', '+', '−', '/', '(', ')', '²', '×'] : ['−', '/'])}
        <p class="lesson-result dialog-error" role="status"></p><button class="primary" type="submit">Vérifier</button>
        <button id="lesson-next" type="button" hidden>Autre exemple</button></form>`);
@@ -678,6 +755,8 @@ function lesson(skill: Skill, round = save.mastery[skill]?.attempts ?? 0) {
       plot(button.dataset.curve === 'causal');
     };
   }
+  const identification = body.querySelector<HTMLButtonElement>('#example-decomposition');
+  if (identification) identification.onclick = exampleDecomposition;
   const splitButton = body.querySelector<HTMLButtonElement>('#lesson-split');
   if (splitButton) splitButton.onclick = () => {
     body.querySelector('#lesson-question')!.innerHTML = work.split!;
@@ -821,8 +900,18 @@ app.addEventListener('click', event => {
     case 'lesson': lesson(value as Skill); break;
     case 'share': shareLab(); break;
     case 'formula': formula(); break;
-    case 'pick': pick(value as Path); break;
-    case 'multi': multi = !multi; if (!multi) selected = selected.slice(-1); render(); break;
+    case 'pick': {
+      const part = (event.target as Element).closest('[data-operator-grip]')?.getAttribute('data-operator-grip') as Path | undefined;
+      const grip = (event.target as Element).closest('[data-grip]')?.getAttribute('data-grip') as Path | undefined;
+      const owner = !armed && grip && current().domain === 'laplace' ? scalarOwner(current().equation, grip) : undefined;
+      if (owner) perform({ kind: 'scalar', paths: [owner] });
+      else if (part && part !== value) pick(part);
+      else if (grip && value && selected.includes(value as Path) && grip.startsWith(value + '.')) {
+        const path = grip.split('.').slice(0, value.split('.').length + 2).join('.') as Path;
+        pick(path);
+      } else pick(value as Path);
+      break;
+    }
     case 'rule': useRule(value as Local); break;
     case 'global': useGlobal(value as Global); break;
     case 'clear': armed = undefined; render(); break;

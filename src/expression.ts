@@ -2,6 +2,7 @@ import { type Q, type Poly, type RF, q, eq, one, neg, ps, rf, rz, ro, isZero, rA
 
 export type Expr =
   | { kind: 'q' | 'exp'; value: Q }
+  | { kind: 'parameter'; index: number }
   | { kind: 's' | 't' | 'Y' | 'y' | 'derivative' | 'initial' }
   | { kind: 'sum' | 'product'; terms: Expr[] }
   | { kind: 'fraction'; top: Expr; bottom: Expr }
