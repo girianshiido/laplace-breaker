@@ -1,7 +1,7 @@
 export const skillLabels = {
   causal: 'Causalité', direct: 'Transformée directe', linearity: 'Linéarité',
   derivative: 'Dérivée et donnée initiale', inverse: 'Transformée inverse',
-  algebra: 'Algèbre dans le domaine de Laplace', fractions: 'Éléments simples', order1: 'Premier ordre',
+  algebra: 'Algèbre dans le domaine de Laplace', fractions: 'Éléments simples', order1: 'Premier ordre', order2: 'Second ordre',
 } as const;
 export type Skill = keyof typeof skillLabels;
 export type Mode = 'guided' | 'autonomous' | 'expert';

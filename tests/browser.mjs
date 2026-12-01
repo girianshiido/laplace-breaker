@@ -214,6 +214,46 @@ try {
   assert.match(await page.locator('.feedback').textContent(), /sépare le terme/);
   await gesture(page.locator('.arena [data-grip="left.0.0.0"]'), p => ({ x: 4, y: p.y }));
   assert.match(await page.locator('.feedback').textContent(), /on sort le coefficient/);
+  await page.goto(url + '#SO03');
+  await page.getByRole('heading', { name: 'Oscillations libres', exact: true }).waitFor();
+  assert.match(await page.locator('#problem p').textContent(), /y′\(0\)=−2/);
+  await press('direct');
+  await local('linearity', 'left');
+  await local('evaluate', 'right');
+  await local('evaluate', 'left.0');
+  await pick('left.1');
+  await local('substitute', 'left.1.2', '.children');
+  await pick('left.2');
+  await local('substitute', 'left.2.1', '.children');
+  await local('scalar', 'left.3');
+  await pick('left.3');
+  await local('evaluate', 'left.3.1', '.children');
+  await global('add', 's-2');
+  await local('simplify', 'left', '.side-controls');
+  await global('divide', 's^2+4');
+  await local('simplify', 'left', '.side-controls');
+  await local('simplify', 'right', '.side-controls');
+  await local('center-numerator', 'right');
+  await press('inverse');
+  await local('linearity', 'right');
+  async function identifyWave(wave) {
+    await page.locator('dialog [name=wave]').selectOption(wave);
+    await page.locator('dialog [name=rate]').fill('0');
+    await page.locator('dialog [name=frequency]').fill('2');
+    await page.locator('dialog [name=amplitude]').fill('1');
+    await submit();
+  }
+  await local('identify', 'right.0');
+  await identifyWave('cos');
+  await pick('right.1');
+  await local('identify', 'right.1.1', '.children');
+  await identifyWave('sin');
+  await press('validate');
+  await page.getByRole('heading', { name: 'Solution vérifiée' }).waitFor();
+  await press('verification');
+  assert.match(await page.locator('dialog').textContent(), /y″/);
+  await page.getByRole('button', { name: 'Fermer' }).tap();
+
   await page.goto(url + '#FO01');
   await page.getByRole('heading', { name: 'Retour au calme', exact: true }).waitFor();
   await page.locator('#settings').press('Enter');
@@ -246,7 +286,7 @@ try {
   assert.equal(await page.locator('#install').isVisible(), false);
   assert.equal(await page.locator('#update').isVisible(), true);
   assert.deepEqual(errors, []);
-  console.log('FO04 et FO07, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
+  console.log('FO04, FO07 et SO03, académie, laboratoire, mode expert, installation et reprise hors ligne à 360 px');
 } finally {
   await browser.close();
 }

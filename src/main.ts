@@ -351,9 +351,9 @@ function practiced(kind: Operation, node?: Expr): Skill | undefined {
     case 'split-term': case 'linearity': case 'scalar': return 'linearity';
     case 'identify': return 'inverse';
     case 'split': case 'split-written': return 'fractions';
-    case 'validate': return 'order1';
+    case 'validate': return level?.second ? 'order2' : 'order1';
     case 'add': case 'subtract': case 'multiply': case 'divide': case 'move': case 'swap':
-    case 'transfer-factor': case 'factor': case 'factor-poles': case 'common': case 'cancel-factor': case 'simplify': case 'expand': case 'expand-clean': return 'algebra';
+    case 'transfer-factor': case 'factor': case 'factor-poles': case 'common': case 'cancel-factor': case 'complete-square': case 'center-numerator': case 'simplify': case 'expand': case 'expand-clean': return 'algebra';
   }
 }
 function report(error: unknown, modal = false, skill?: Skill) {
@@ -635,7 +635,7 @@ function formula(group: FormulaGroup = 'usual') {
     ['rules', 'Dérivée seconde', equationHTML({ left: L(derivative2), right: derivativeFormula(true) }, n, 'laplace'), 'La position initiale est multipliée par la variable de Laplace. La vitesse initiale se soustrait directement.'],
     ...trigFormulas(n),
     ['rules', 'Linéarité', '', 'Sépare les termes d’une somme et sors les coefficients constants. La règle vaut aussi pour la transformée inverse.', 'linearity'],
-    ['algebra', 'Éléments simples', '', 'Pour chaque pôle d’ordre m, prévois une fraction pour chacune des puissances du facteur, de 1 à m. Identifie les numérateurs après mise au même dénominateur.', 'split'],
+    ['algebra', 'Éléments simples', '', 'Pour un pôle réel d’ordre m, prévois une fraction à numérateur constant pour chaque puissance du facteur, de 1 à m. Pour un facteur quadratique irréductible simple, écris un numérateur affine. Identifie les coefficients après mise au même dénominateur.', 'split'],
   ];
   open('Formulaire', `<div class="lesson-controls" aria-label="Rubriques du formulaire">${Object.entries(tabs).map(([id, name]) =>
     `<button type="button" data-formula-group="${id}" aria-pressed="${group === id}" class="${group === id ? 'primary' : ''}">${name}</button>`).join('')}</div>
@@ -783,8 +783,9 @@ function lesson(skill: Skill, round = save.mastery[skill]?.attempts ?? 0) {
   const n = notation();
   const work = challengeFor(skill, n, round);
   if (!work) {
-    open(skillLabels[skill], `<p>${content.objective}</p><p>${content.property}</p><button type="button" id="lesson-full" class="primary">Résoudre FO04</button>`);
-    body.querySelector<HTMLButtonElement>('#lesson-full')!.onclick = () => { dialog.close(); visit(findLevel('FO04')); };
+    const exercise = skill === 'order2' ? 'SO01' : 'FO04';
+    open(skillLabels[skill], `<p>${content.objective}</p><p>${content.property}</p><button type="button" id="lesson-full" class="primary">Résoudre ${exercise}</button>`);
+    body.querySelector<HTMLButtonElement>('#lesson-full')!.onclick = () => { dialog.close(); visit(findLevel(exercise)); };
     return;
   }
   const guided = save.mode === 'guided';
