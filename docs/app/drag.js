@@ -120,28 +120,36 @@ export function bindDrag(root, resolve, select, commit, signal) {
         const board = sensor?.closest('.equation');
         if (!sensor || !board)
             return;
-        let gripTarget = target;
-        if (event.pointerType === 'touch' && sensor.contains(target)) {
-            // A touch on a small MathML token can be dispatched to its enclosing fraction or button.
-            const nested = Array.from(target.querySelectorAll('[data-grip]')).reverse();
-            gripTarget = nested.find(node => {
-                const { left, right, top, bottom } = node.getBoundingClientRect();
-                return left < right && top < bottom && event.clientX >= left && event.clientX <= right
-                    && event.clientY >= top && event.clientY <= bottom;
-            }) ?? target;
-        }
-        const paths = [];
-        for (let node = gripTarget; node && node !== sensor; node = node.parentElement) {
-            if (node.hasAttribute('data-grip'))
-                paths.push(pathOf(node));
-        }
         const rootPath = sensor.dataset.value;
-        if (!paths.includes(rootPath))
-            paths.push(rootPath);
+        function pathsFrom(element) {
+            const paths = [];
+            for (let node = element; node && node !== sensor; node = node.parentElement) {
+                if (node.hasAttribute('data-grip'))
+                    paths.push(pathOf(node));
+            }
+            if (!paths.includes(rootPath))
+                paths.push(rootPath);
+            return paths;
+        }
         const sign = splitSignAt(target, sensor, event.clientX, event.clientY);
         const cut = sign?.getAttribute('data-sum-grip');
         const spectralDelay = target.closest('[data-delay-grip]')?.getAttribute('data-delay-grip');
-        hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board, cut, spectralDelay), board, sign: sign ?? undefined,
+        const paths = pathsFrom(target);
+        let grip = resolve(paths, board, cut, spectralDelay);
+        if (!grip.plan && event.pointerType === 'touch') {
+            // MathML glyph boxes can overlap across the fraction bar.
+            for (const hit of document.elementsFromPoint(event.clientX, event.clientY)) {
+                const nested = hit.closest('[data-grip]');
+                if (!nested || !sensor.contains(nested) || paths.includes(pathOf(nested)))
+                    continue;
+                const alternative = resolve(pathsFrom(nested), board);
+                if (!alternative.plan)
+                    continue;
+                grip = alternative;
+                break;
+            }
+        }
+        hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip, board, sign: sign ?? undefined,
             started: false, moved: false, timer: window.setTimeout(start, holdDelay) };
     }, { signal });
     window.addEventListener('pointerdown', event => {
