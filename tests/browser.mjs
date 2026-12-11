@@ -49,7 +49,7 @@ try {
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
     }
-    if (hold) await new Promise(resolve => setTimeout(resolve, 390));
+    if (hold) await page.locator('.equation.dragging').waitFor({ timeout: 2000 });
     if (inspect) await inspect();
     if (touch) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finish, id: 1 }] });
@@ -127,6 +127,12 @@ try {
       if (bounds.landscape) assert.ok(bounds.sideBySide, 'Les commandes restent à droite en paysage.');
     }
   }
+  await page.setViewportSize({ width: 667, height: 375 });
+  await press('direct');
+  await local('linearity', 'left', '.side-controls');
+  assert.match(await page.locator('.feedback').textContent(), /linéarité|scinde/);
+  await press('undo');
+  await press('undo');
   await page.setViewportSize({ width: 360, height: 800 });
   await press('problem');
   await page.getByRole('heading', { name: 'Énoncé et conditions initiales' }).waitFor();

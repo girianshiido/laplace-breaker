@@ -107,6 +107,7 @@ math{font-size:1.12em}
 .context summary::before{content:'+';margin-right:.45rem}
 .context details[open] summary::before{content:'−'}
 .result-card{padding:1rem;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;margin-top:.85rem}
+.result-card>div{min-width:0}
 .result-card .equation-readout math{font-size:1.6rem}
 .result-card figure{margin:0;min-width:0}
 .result-card canvas{width:100%;height:11rem;display:block;background:var(--deep);border:1px solid var(--line);border-radius:.5rem}
@@ -138,7 +139,7 @@ dialog::backdrop{background:#070b16bd}
 @keyframes mirror{from{background:#68609948;transform:translateY(.22rem)}}
 @keyframes resolve{from{opacity:.45}}
 @media(max-width:780px){
-  .game-grid{grid-template-columns:1fr}
+  .game-grid{grid-template-columns:minmax(0,1fr)}
   .tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .context{border-top:0;border-left:1px solid var(--line);padding:0 0 0 .62rem}
   .global-section{min-width:0}
@@ -163,7 +164,7 @@ dialog::backdrop{background:#070b16bd}
   .game-top .title-group{gap:.45rem}
   .save-state{max-width:5rem}
   .side-controls{gap:.25rem}
-  .result-card{grid-template-columns:1fr}
+  .result-card{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-height:500px) and (orientation:landscape){
   .arena{min-height:6.5rem}
