@@ -26,7 +26,15 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: git diff --exit-code -- docs/
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Installer le navigateur
+        timeout-minutes: 5
+        run: |
+          echo 'Acquire::Retries "1"; Acquire::http::Timeout "15"; Acquire::https::Timeout "15";' | sudo tee /etc/apt/apt.conf.d/99-playwright-timeouts
+          if [ "${{ matrix.browser }}" = chromium ]; then
+            npx playwright install chromium
+          else
+            npx playwright install --with-deps webkit
+          fi
       - name: Vérifier les parcours tactiles et le hors-ligne
         env:
           LAPLACE_BROWSER: ${{ matrix.browser }}
