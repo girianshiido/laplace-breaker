@@ -43,6 +43,13 @@ try {
     assert.ok(box);
     const start = { x: Math.round(box.x + box.width / 2 + offset.x), y: Math.round(box.y + box.height / 2 + offset.y) };
     const finish = target(start);
+    if (await locator.getAttribute('data-grip') === 'right.0.0.0') {
+      await page.evaluate(({x,y}) => {
+        const element = e => [e?.tagName,e?.getAttribute('data-grip'),e?.closest('[data-grip]')?.getAttribute('data-grip'),e?.closest('.math-token')?.getAttribute('data-value')];
+        window.dragDiagnostic = {x,y,viaPoint:element(document.elementFromPoint(x,y)), parents:document.elementsFromPoint(x,y).slice(0,8).map(element)};
+        addEventListener('pointerdown', e => { window.dragDiagnostic.pointer = [e.clientX,e.clientY,element(e.target)]; }, {once:true,capture:true});
+      }, start);
+    }
     if (touch) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 1 }] });
     } else {
@@ -159,7 +166,7 @@ try {
   await local('linearity', 'right');
   const inverseCoefficient = page.locator('.arena [data-grip="right.0.0.0"]');
   await gesture(inverseCoefficient, p => ({ x: p.x, y: p.y - 78 }), true, async () => {
-    assert.equal(await page.locator('.arena .equal').innerText(), '⋯', 'La prise tactile du numérateur doit lancer son extraction.');
+    assert.equal(await page.locator('.arena .equal').innerText(), '⋯', JSON.stringify(await page.evaluate(() => window.dragDiagnostic)));
     assert.equal(await page.locator('.laplace-ghost').textContent(), '2');
     assert.match(await page.locator('.drag-preview').textContent(), /ℒ−1\(1s\)/);
     assert.equal(await inverseCoefficient.isVisible(), false);
