@@ -49,6 +49,9 @@ let mood = '';
 let flash = '';
 let paletteOpen = false;
 let problemOpen = true;
+const toolPanels = { block: 'Bloc', equation: 'Deux membres', game: 'Partie' } as const;
+type ToolPanel = keyof typeof toolPanels;
+let toolPanel: ToolPanel = 'block';
 let saved = true;
 let noticeTimer = 0;
 let audio: AudioContext | undefined;
@@ -128,6 +131,7 @@ function visit(next: Level | undefined) {
   }
   resetUi();
   problemOpen = true;
+  toolPanel = 'block';
   paletteOpen = false;
   history.replaceState(null, '', next ? '#' + next.id : location.pathname + location.search);
   store();
@@ -266,10 +270,10 @@ function context(state: State) {
     : selected.length > 1 ? `${selected.length} termes sélectionnés.`
       : selected.length ? 'Applique une règle au bloc sélectionné.' : 'Touche un terme ou un membre, puis choisis une opération.';
   const op = (key: Local) => actionButton('rule', short[key] ?? labels[key], { value: key, className: armed === key ? 'tool selected' : 'tool' });
-  return `<div class="context"><div class="tool-heading"><h2>Sur un bloc</h2></div><p class="muted">${text}</p>
+  return `<div class="context" data-inspected="${path ?? ''}"><div class="tool-heading"><h2>Sur un bloc</h2></div><p class="muted">${text}</p>
+    <div class="context-buttons">${mode() === 'expert' ? '' : choices(state).map(op).join('')}</div>
     ${path ? `<div class="children" aria-label="Sous-expressions">${(parentOf(path) ? actionButton('pick', 'Bloc parent', { value: parentOf(path)!, className: 'quiet' }) : '')}
        ${parts.map((e, i) => actionButton('pick', math(e, notation()), { value: `${path}.${i}`, className: suggested === `${path}.${i}` ? 'hint-target' : '', title: x?.kind === 'fraction' ? (i ? 'Dénominateur' : 'Numérateur') : undefined })).join('')}</div>` : ''}
-    <div class="context-buttons">${mode() === 'expert' ? '' : choices(state).map(op).join('')}</div>
     ${armed ? actionButton('clear', 'Annuler la sélection de l’opération', { className: 'quiet' }) : ''}
     <details id="palette"${paletteOpen || mode() === 'expert' ? ' open' : ''}><summary>Toutes les règles locales</summary><div class="palette">${localOps.map(op).join('')}</div></details>
     </div>`;
@@ -282,14 +286,18 @@ function conditionText() {
   return `y(0) = ${level!.initial}` + (level!.second ? ` et y′(0) = ${level!.second.velocity}` : '');
 }
 
+function problemStatement(n: Notation) {
+  return `${level!.context ? `<p>${escape(level!.context)}</p>` : ''}
+    <p>${equationHTML(problem(level!), n, 'time')} ${conditions(n)} <span class="small">sur t ≥ 0</span></p>`;
+}
+
 function arena(state: State) {
   const { equation, domain } = state;
   const resolved = domain === 'complete';
   const n = notation();
   return `<section class="workspace" aria-label="Équation à résoudre">
     <details class="problem" id="problem"${problemOpen ? ' open' : ''}><summary>Énoncé et conditions initiales</summary>
-      ${level!.context ? `<p>${escape(level!.context)}</p>` : ''}
-      <p>${equationHTML(problem(level!), n, 'time')} ${conditions(n)} <span class="small">sur t ≥ 0</span></p>
+      ${problemStatement(n)}
     </details>
     <div class="arena ${flash}"><div class="arena-scroll" tabindex="0" aria-label="Équation active. Faire défiler horizontalement si nécessaire.">
     ${resolved ? `<div class="equation">${equationHTML(equation, n, domain)}</div>`
@@ -299,7 +307,7 @@ function arena(state: State) {
       ${actionButton('pick', 'Membre gauche', { value: 'left', className: selected.includes('left') ? 'tool selected' : 'tool' })}
       ${actionButton('pick', 'Membre droit', { value: 'right', className: selected.includes('right') ? 'tool selected' : 'tool' })}
     </div><p class="drag-caption" role="status"></p>` : ''}</div>
-    <div class="utility">
+    <div class="utility" id="game-utility">
     ${actionButton('undo', 'Annuler', { disabled: !session().cursor })}
     ${actionButton('redo', 'Rétablir', { disabled: session().cursor === session().actions.length })}
     ${hasHints() ? actionButton('hint', 'Indice', { disabled: resolved }) : ''}
@@ -313,13 +321,18 @@ function arena(state: State) {
 }
 function toolbar(state: State) {
   const { domain } = state;
-  const primary = domain === 'time' ? actionButton('direct', 'Appliquer ℒ', { className: 'primary', title: labels.direct })
-    : domain === 'laplace' ? actionButton('inverse', `Appliquer ${ILabel}`, { className: 'primary', title: labels.inverse })
+  const transform = (symbol: string) => `<span class="wide-action">Appliquer </span>${symbol}`;
+  const primary = domain === 'time' ? actionButton('direct', transform('ℒ'), { className: 'primary', title: labels.direct })
+    : domain === 'laplace' ? actionButton('inverse', transform(ILabel), { className: 'primary', title: labels.inverse })
       : actionButton('validate', 'Vérifier', { className: 'primary', title: labels.validate });
+  const panels = Object.entries(toolPanels).map(([id, name]) =>
+    `<button type="button" data-action="tool-panel" data-value="${id}" aria-pressed="${toolPanel === id}">${name}</button>`).join('');
   return `<aside class="tools" aria-label="Outils de manipulation">
+    <div class="tool-bar"><div class="tool-switch" role="group" aria-label="Panneaux de commandes">${panels}</div>${primary}</div>
     <div class="global-section"><div class="tool-heading"><h2>Deux membres</h2></div><div class="global-tools">${globals.map(([op, symbol]) =>
-      actionButton('global', symbol, { value: op, title: labels[op], disabled: domain !== 'laplace' })).join('')}</div></div>
-    ${primary}${domain === 'laplace' ? actionButton('swap', 'Échanger les membres', { className: 'quiet' }) : ''}${context(state)}</aside>`;
+      actionButton('global', symbol, { value: op, title: labels[op], disabled: domain !== 'laplace' })).join('')}</div>
+    ${domain === 'laplace' ? actionButton('swap', 'Échanger les membres', { className: 'quiet' }) : '<p class="global-help muted">Les opérations algébriques s’appliquent après la transformée directe.</p>'}</div>
+    ${context(state)}</aside>`;
 }
 function result(state: State) {
   const n = notation();
@@ -343,15 +356,20 @@ function game() {
   const domains = ['Temps initial', 'Laplace', 'Retour au temps'];
   const active = state.domain === 'time' ? 0 : state.domain === 'laplace' ? 1 : 2;
   return `<section class="game" data-domain="${state.domain}">
-    <div class="game-top"><div class="title-group">${actionButton('home', '‹', { className: 'quiet', title: 'Revenir aux exercices' })}<div><span class="level-code">${lab ? 'Exercice ' + (lab.index + 1) + (lab.settings.count ? ' / ' + lab.settings.count : '') : level!.id} · ${modeLabels[mode()]}</span><h1 tabindex="-1">${level!.title}</h1></div></div><span class="save-state">${saved ? '✓ Sauvegardé' : 'Non enregistré'}</span></div>
+    <div class="game-top"><div class="title-group">${actionButton('home', '‹', { className: 'quiet', title: 'Revenir aux exercices' })}<div><span class="level-code">${lab ? 'Exercice ' + (lab.index + 1) + (lab.settings.count ? ' / ' + lab.settings.count : '') : level!.id} · ${modeLabels[mode()]}</span><h1 tabindex="-1">${level!.title}</h1></div></div><span class="save-state">${saved ? '✓ Sauvegardé' : 'Non enregistré'}</span>
+    ${state.domain !== 'complete' ? actionButton('problem', 'Énoncé', { className: 'mobile-problem', title: 'Énoncé et conditions initiales' }) : ''}</div>
     <ol class="route" aria-label="Domaines de résolution">${domains.map((name, i) => `<li class="${i === active ? 'current' : i < active ? 'past' : ''}"${i === active ? ' aria-current="step"' : ''}>${name}</li>`).join('')}</ol>
-    <div class="game-grid">${arena(state)}${state.domain !== 'complete' ? toolbar(state) : ''}</div>
+    <div class="game-grid" data-panel="${toolPanel}">${arena(state)}${state.domain !== 'complete' ? toolbar(state) : ''}</div>
     ${state.domain === 'complete' ? result(state) : ''}</section>`;
 }
 
 function render() {
   const scroller = app.querySelector<HTMLElement>('.arena-scroll');
   const scroll = scroller?.scrollLeft ?? 0;
+  const verticalScroll = scroller?.scrollTop ?? 0;
+  const previousPanel = app.querySelector<HTMLElement>('.game-grid')?.dataset.panel;
+  const previousContext = app.querySelector<HTMLElement>('.context');
+  const panelScroll = previousContext?.scrollTop ?? 0;
   const active = document.activeElement as HTMLElement | null;
   const action = active?.dataset.action;
   const value = active?.dataset.value;
@@ -364,7 +382,14 @@ function render() {
   }
   const next = app.querySelector<HTMLElement>('.arena-scroll');
   fitEquation();
-  if (next && !flash) next.scrollLeft = scroll;
+  if (next && !flash) {
+    next.scrollLeft = scroll;
+    next.scrollTop = verticalScroll;
+  }
+  const panel = app.querySelector<HTMLElement>('.context');
+  if (panel && !flash && previousPanel === toolPanel && panel.dataset.inspected === previousContext?.dataset.inspected) {
+    panel.scrollTop = panelScroll;
+  }
   if (action) Array.from(app.querySelectorAll<HTMLButtonElement>('button[data-action]'))
     .find(el => el.dataset.action === action && el.dataset.value === value)?.focus({ preventScroll: true });
   const problemDetails = app.querySelector<HTMLDetailsElement>('#problem');
@@ -451,6 +476,7 @@ function plain(e: Expr, n: Notation): string {
 }
 
 function pick(path: Path) {
+  toolPanel = 'block';
   const state = current();
   if (state.domain === 'laplace') path = signedAddend(state.equation, path) ?? path;
   if (armed) {
@@ -579,7 +605,7 @@ function keys(values: string[]) {
 
 function useRule(rule: Local) {
   if (armed === rule && !selected.length) { armed = undefined; render(); return; }
-  if (!selected.length) { armed = rule; render(); return; }
+  if (!selected.length) { armed = rule; toolPanel = 'block'; render(); return; }
   const state = current();
   const target = selected.length === 1 && (rule === 'scalar' ? scalarOwner(state.equation, selected[0])
     : rule === 'substitute' ? initialConditionPath(state.equation, selected[0])
@@ -1197,6 +1223,13 @@ app.addEventListener('click', event => {
     case 'lesson': lesson(value as Skill); break;
     case 'share': shareLab(); break;
     case 'formula': formula(); break;
+    case 'problem': open('Énoncé et conditions initiales', problemStatement(notation())); break;
+    case 'tool-panel':
+      if (value === 'block' || value === 'equation' || value === 'game') {
+        toolPanel = value;
+        render();
+      }
+      break;
     case 'pick': {
       const part = (event.target as Element).closest('[data-operator-grip]')?.getAttribute('data-operator-grip') as Path | undefined;
       const grip = (event.target as Element).closest('[data-grip]')?.getAttribute('data-grip') as Path | undefined;

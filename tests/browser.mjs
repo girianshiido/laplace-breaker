@@ -13,7 +13,14 @@ try {
   await page.goto(url + '#FO04');
   const action = (name, value) =>
     page.locator(`#app [data-action="${name}"]${value ? `[data-value="${value}"]` : ''}`);
-  const press = async (name, value) => action(name, value).first().tap();
+  const panelFor = { global: 'equation', swap: 'equation', undo: 'game', redo: 'game',
+    hint: 'game', formula: 'game', history: 'game', restart: 'game', share: 'game' };
+  const press = async (name, value) => {
+    const button = action(name, value).first();
+    const panel = action('tool-panel', panelFor[name]);
+    if (panelFor[name] && !await button.isVisible() && await panel.isVisible()) await panel.tap();
+    await button.tap();
+  };
   const pick = (path, within = '.arena-scroll') => {
     const target = page.locator(`${within} [data-action="pick"][data-value="${path}"]`);
     return within === '.arena-scroll' ? target.press('Enter') : target.tap();
@@ -42,7 +49,7 @@ try {
       await page.mouse.move(start.x, start.y);
       await page.mouse.down();
     }
-    if (hold) await new Promise(resolve => setTimeout(resolve, 390));
+    if (hold) await page.locator('.equation.dragging').waitFor({ timeout: 2000 });
     if (inspect) await inspect();
     if (touch) {
       await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...finish, id: 1 }] });
@@ -101,6 +108,36 @@ try {
     await local('simplify', 'right');
   }
 
+  for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 },
+    { width: 568, height: 320 }, { width: 667, height: 375 }, { width: 844, height: 390 }]) {
+    await page.setViewportSize(viewport);
+    for (const [panel, selector] of [['game', '.utility [data-action=formula]'],
+      ['equation', '.global-tools [data-action=global]'], ['block', '#palette summary']]) {
+      await action('tool-panel', panel).tap();
+      const bounds = await page.evaluate(selector => {
+        const rect = element => element.getBoundingClientRect();
+        const arena = rect(document.querySelector('.arena-scroll'));
+        const control = rect(document.querySelector(selector));
+        return { visible: arena.height >= 44 && arena.top >= 0 && arena.bottom <= innerHeight
+          && control.top >= 0 && control.bottom <= innerHeight, scroll: document.scrollingElement.scrollHeight,
+          height: innerHeight, landscape: innerWidth > innerHeight, sideBySide: control.left > arena.right };
+      }, selector);
+      assert.ok(bounds.visible, `${panel} et l’équation visibles à ${viewport.width} × ${viewport.height}`);
+      assert.ok(bounds.scroll <= bounds.height, 'Le document ne doit pas défiler pendant la résolution.');
+      if (bounds.landscape) assert.ok(bounds.sideBySide, 'Les commandes restent à droite en paysage.');
+    }
+  }
+  await page.setViewportSize({ width: 667, height: 375 });
+  await press('direct');
+  await local('linearity', 'left', '.side-controls');
+  assert.match(await page.locator('.feedback').textContent(), /linéarité|scinde/);
+  await press('undo');
+  await press('undo');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await press('problem');
+  await page.getByRole('heading', { name: 'Énoncé et conditions initiales' }).waitFor();
+  await page.getByRole('button', { name: 'Fermer' }).tap();
+
   await isolateY();
   await local('split', 'right');
   await page.locator('dialog [data-work=alternative]').tap();
@@ -144,7 +181,7 @@ try {
   await page.getByRole('button', { name: 'Fermer' }).tap();
 
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
-  await page.locator('#offline').waitFor();
+  await page.locator('#offline:not([hidden])').waitFor({ state: 'attached' });
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   await context.setOffline(true);
   await page.reload({ waitUntil: 'domcontentloaded' });
