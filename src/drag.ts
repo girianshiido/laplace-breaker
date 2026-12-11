@@ -129,16 +129,32 @@ export function bindDrag<T>(
       (signToken instanceof HTMLElement && signToken.matches('.math-token[data-value]') ? signToken : null);
     const board = sensor?.closest<HTMLElement>('.equation');
     if (!sensor || !board) return;
-    const paths: Path[] = [];
-    for (let node: Element | null = target; node && node !== sensor; node = node.parentElement) {
-      if (node.hasAttribute('data-grip')) paths.push(pathOf(node));
-    }
     const rootPath = sensor.dataset.value as Path;
-    if (!paths.includes(rootPath)) paths.push(rootPath);
+    function pathsFrom(element: Element): Path[] {
+      const paths: Path[] = [];
+      for (let node: Element | null = element; node && node !== sensor; node = node.parentElement) {
+        if (node.hasAttribute('data-grip')) paths.push(pathOf(node));
+      }
+      if (!paths.includes(rootPath)) paths.push(rootPath);
+      return paths;
+    }
     const sign = splitSignAt(target, sensor, event.clientX, event.clientY);
     const cut = sign?.getAttribute('data-sum-grip') as Path | undefined;
     const spectralDelay = target.closest('[data-delay-grip]')?.getAttribute('data-delay-grip') as Path | undefined;
-    hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip: resolve(paths, board, cut, spectralDelay), board, sign: sign ?? undefined,
+    const paths = pathsFrom(target);
+    let grip = resolve(paths, board, cut, spectralDelay);
+    if (!grip.plan && event.pointerType === 'touch') {
+      // MathML glyph boxes can overlap across the fraction bar.
+      for (const hit of document.elementsFromPoint(event.clientX, event.clientY)) {
+        const nested = hit.closest('[data-grip]');
+        if (!nested || !sensor.contains(nested) || paths.includes(pathOf(nested))) continue;
+        const alternative = resolve(pathsFrom(nested), board);
+        if (!alternative.plan) continue;
+        grip = alternative;
+        break;
+      }
+    }
+    hand = { id: event.pointerId, x: event.clientX, y: event.clientY, grip, board, sign: sign ?? undefined,
       started: false, moved: false, timer: window.setTimeout(start, holdDelay) };
   }, { signal });
   window.addEventListener('pointerdown', event => {

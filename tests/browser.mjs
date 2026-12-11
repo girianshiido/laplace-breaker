@@ -159,7 +159,7 @@ try {
   await local('linearity', 'right');
   const inverseCoefficient = page.locator('.arena [data-grip="right.0.0.0"]');
   await gesture(inverseCoefficient, p => ({ x: p.x, y: p.y - 78 }), true, async () => {
-    assert.equal(await page.locator('.arena .equal').innerText(), '⋯');
+    assert.equal(await page.locator('.arena .equal').innerText(), '⋯', 'La prise tactile du numérateur doit lancer son extraction.');
     assert.equal(await page.locator('.laplace-ghost').textContent(), '2');
     assert.match(await page.locator('.drag-preview').textContent(), /ℒ−1\(1s\)/);
     assert.equal(await inverseCoefficient.isVisible(), false);
