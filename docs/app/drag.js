@@ -156,10 +156,22 @@ export function bindDrag(root, resolve, select, commit, signal) {
         if (hand && event.pointerId !== hand.id)
             clean();
     }, { capture: true, signal });
-    root.addEventListener('contextmenu', event => {
-        if (event.target.closest('.math-token'))
-            event.preventDefault();
-    }, { signal });
+    // Android may start text search before contextmenu, even on MathML.
+    // Reserve only contacts already handled by our pointer gesture.
+    root.addEventListener('touchstart', event => {
+        const target = event.target;
+        if (!hand || event.touches.length !== 1 || !event.cancelable ||
+            !(target instanceof Element) || !hand.board.contains(target))
+            return;
+        event.preventDefault();
+        hand.tapTarget = target;
+    }, { capture: true, passive: false, signal });
+    for (const type of ['contextmenu', 'selectstart', 'dragstart']) {
+        root.addEventListener(type, event => {
+            if (event.target instanceof Element && event.target.closest('.equation'))
+                event.preventDefault();
+        }, { capture: true, signal });
+    }
     root.addEventListener('click', event => {
         if (!suppressClick || !event.detail || !event.target.closest('.arena'))
             return;
@@ -196,8 +208,15 @@ export function bindDrag(root, resolve, select, commit, signal) {
         const ended = hand;
         const drop = ended.started && ended.moved && location(event, ended);
         clean();
-        if (!ended.started)
+        if (!ended.started) {
+            // Cancelling touchstart also cancels the normal short tap. Keep the
+            // original glyph as target for coefficients and initial conditions.
+            if (ended.tapTarget && !ended.moved && ended.tapTarget.isConnected) {
+                suppressClick = true;
+                ended.tapTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            }
             return;
+        }
         suppressClick = true;
         if (drop && ended.grip.plan)
             commit(ended.grip.plan.action);

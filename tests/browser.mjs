@@ -95,7 +95,18 @@ try {
       assert.equal(await factor.isVisible(), false);
       assert.equal(await revision(), before);
     };
-    await gesture(factor, p => ({ x: p.x, y: p.y - 12 }), true, checkPreview);
+    if (touch) await page.evaluate(() => {
+      window.addEventListener('touchstart', e => { window.reserved = e.defaultPrevented; }, { once: true });
+    });
+    await gesture(factor, p => ({ x: p.x, y: p.y - 12 }), true, async () => {
+      if (touch) assert.equal(await page.evaluate(() => window.reserved), true);
+      await page.waitForTimeout(450);
+      await checkPreview();
+      for (const selector of ['.drag-preview', '.arena .equal']) {
+        assert.ok(await page.locator(selector).evaluate(node =>
+          !node.dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true }))));
+      }
+    });
     assert.equal(await page.locator('.arena .equal').innerText(), '=');
     assert.equal(await factor.isVisible(), true);
     assert.equal(await revision(), before);
